@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.demo/
+.env*
+!.env.example
+coverage/
+playwright-report/
+test-results/
+*.log
+.DS_Store
+.vercel/
+out/

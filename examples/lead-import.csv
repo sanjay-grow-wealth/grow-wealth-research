@@ -1,0 +1,6 @@
+name,phone,email,city,service
+Aarav Sample,9000088101,aarav@example.test,Pune,Intraday Cash Plus
+Lina Example,9000088102,lina@example.test,Indore,Index Option Pro
+Neil Test,9000088103,neil@example.test,Mumbai,MCX Commodity Elite
+Aarav Duplicate,9000088101,duplicate@example.test,Pune,Intraday Cash Plus
+Invalid Sample,123,invalid@example.test,Bhopal,Intraday Cash Plus
