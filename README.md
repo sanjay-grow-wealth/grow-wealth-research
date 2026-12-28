@@ -36,4 +36,4 @@ Open [the local app](http://127.0.0.1:3000). Use npm run build and npm start to 
 
 ## Branding and performance
 
-The supplied logo is in branding/client-logo.webp. The website uses day and night variants, an app icon and branded receipt artwork. The intro lasts about 2.9 seconds once per browser tab on the public homepage. Skip intro, Escape and reduced-motion preferences are supported. The risk notice follows the intro. The homepage keeps core content in HTML, defers off-screen rendering, fetches the interactive FAQ near the viewport and loads the dashboard, checkout and export code only when needed.
+The supplied logo is in branding/client-logo.webp. The website uses day and night variants, an app icon and branded receipt artwork. The homepage opens directly. Visitors can acknowledge the risk notice once per tab when session storage is available. The homepage keeps core content in HTML, defers off-screen rendering, fetches the interactive FAQ near the viewport and loads the dashboard, checkout and export code only when needed.

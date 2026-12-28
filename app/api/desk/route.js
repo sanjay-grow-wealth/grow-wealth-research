@@ -60,6 +60,7 @@ const subsets = {
   trackCase: ['complaints', 'people', 'templates'],
   login: ['people', 'plans'],
   logout: ['people'],
+  changeOwnerPassword: ['people'],
   register: ['people', 'plans'],
   recover: ['people'],
   requestCode: ['people'],
@@ -153,11 +154,15 @@ export async function POST(req) {
         '',
         Object.hasOwn(subsets, action) ? subsets[action] : null,
       )
-      check(actor === (userOf(s, sid)?.id || ''), 'Session changed. Refresh and try again.', 409)
+      const signedIn = userOf(s, sid)
+      check(actor === (signedIn?.id || ''), 'Session changed. Refresh and try again.', 409)
       const before = s.rev
       tick(s)
       const out = await apply(s, sid, action, input, ctx)
-      if (out.token !== sid) {
+      if (action === 'changeOwnerPassword') {
+        // loadState only loads the requesting session. Revoke every owner session in this transaction.
+        await c.execute('DELETE FROM gwr_sessions WHERE uid=?', [signedIn.id])
+      } else if (out.token !== sid) {
         if (sid) await c.execute('DELETE FROM gwr_sessions WHERE sid=?', [sid])
         if (out.token) {
           const x = s.sessions[out.token]

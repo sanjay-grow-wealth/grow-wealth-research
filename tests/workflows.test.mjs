@@ -5,6 +5,7 @@ import { initialData } from '../lib/seed.mjs'
 import { day, addTerm, offset, eligible, total } from '../lib/catalog.mjs'
 import { apply, notify, snapshot, tick, settle } from '../lib/engine.mjs'
 import { prices } from '../lib/server/database.mjs'
+import { password, matches } from '../lib/server/security.mjs'
 import {
   mode,
   createRemote,
@@ -40,6 +41,61 @@ function fixture() {
   for (const u of s.people) s.sessions[u.id] = { id: u.id, expires: Date.now() + 60000 }
   return s
 }
+test('password change is restricted to the signed-in owner', async () => {
+  const s = fixture()
+  for (const token of ['', ...Object.keys(s.sessions).filter((k) => k !== 'owner')]) {
+    await assert.rejects(apply(s, token, 'changeOwnerPassword', { id: 'owner' }), { status: 403 })
+  }
+})
+test('failed password checks keep the account and its sessions intact', async () => {
+  const s = fixture()
+  const currentPassword = randomBytes(18).toString('hex')
+  const next = randomBytes(18).toString('hex')
+  s.people[0].password = await password(currentPassword)
+  const original = JSON.stringify(s)
+  for (const [old, value, confirm] of [
+    ['incorrect password', next, next],
+    [currentPassword, next, next + 'x'],
+    [currentPassword, 'short', 'short'],
+    [currentPassword, ' '.repeat(16), ' '.repeat(16)],
+    [currentPassword, 'x'.repeat(129), 'x'.repeat(129)],
+    [currentPassword, currentPassword, currentPassword],
+  ]) {
+    await assert.rejects(
+      apply(s, 'owner', 'changeOwnerPassword', {
+        currentPassword: old,
+        newPassword: value,
+        confirmPassword: confirm,
+      }),
+      { status: 400 },
+    )
+    assert.equal(JSON.stringify(s), original)
+  }
+})
+test('owner password update ends all owner sessions and keeps credentials out of the audit', async () => {
+  const s = fixture()
+  const currentPassword = randomBytes(18).toString('hex')
+  const next = 'Sample phrase ' + randomBytes(8).toString('hex')
+  s.people[0].password = await password(currentPassword)
+  s.sessions.second = { ...s.sessions.owner }
+  const result = await apply(s, 'owner', 'changeOwnerPassword', {
+    id: 'customer',
+    currentPassword,
+    newPassword: next,
+    confirmPassword: next,
+  })
+  assert.equal(result.token, '')
+  assert.equal(s.sessions.owner, undefined)
+  assert.equal(s.sessions.second, undefined)
+  assert.equal(s.sessions.customer.id, 'customer')
+  assert.equal(s.people[0].sessionVersion, 1)
+  assert(await matches(next, s.people[0].password))
+  assert(!(await matches(currentPassword, s.people[0].password)))
+  assert.equal(s.audit[0].actor, 'owner')
+  for (const secret of [currentPassword, next, s.people[0].password]) {
+    assert(!JSON.stringify([s.audit, result]).includes(secret))
+  }
+})
 test('fresh database has seven blank-data programmes, zero subscriptions and no seeded users', () => {
   const s = initialData({ id: 'owner' }, prices())
   assert.equal(s.plans.length, 7)

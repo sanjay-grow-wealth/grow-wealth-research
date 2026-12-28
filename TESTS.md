@@ -8,7 +8,7 @@
 | npm test | 19 passed, 0 failed |
 | Local integration run | 66 API actions passed on an isolated MariaDB 11.8.9 database |
 | Upgrade rehearsal | Initialized a disposable database with the previous GoDaddy release, then confirmed a saved configuration value and owner password survived the upgrade |
-| Chromium | 129 width checks from 320 to 1440 CSS pixels, including public pages and signed-in desks |
+| Chromium | 130 width checks from 320 to 1440 CSS pixels, including public pages and signed-in desks |
 | Automated accessibility | 19 axe scans reported no issues under the configured checks |
 
 The integration harness substitutes Razorpay responses on loopback and supplies the hosted checkout callbacks through Playwright. Tests covered a closed window and resume, failed payment and retry, signature and amount rejection, repeated notifications, capture, a PDF download, returning-customer login, a scheduled renewal, a refund request, finance actions, CRM, permissions and the reminder job. The database and browser were real local instances. The tests did not contact the merchant's Razorpay account, GoDaddy MySQL, an external mail provider or a push device.
@@ -20,7 +20,7 @@ The results do not certify accessibility, security, regulatory compliance, payme
 Use the ordinary deployment in [GODADDY.md](GODADDY.md). Do not start the local fixture below. Preview and Publish share the hosted database. Use a controlled account and no real payment details.
 
 1. Check /api/health for status ok, database connected, checkout sandbox and paidAccess false. Owner sign-in at /login must open /admin with email and password. Review launch settings and programme prices, then sign out.
-2. In a separate browser, verify that the chart can be skipped and the risk notice still works. Scroll to the FAQ and search it. Confirm the theme toggle, consultation form and mobile navigation.
+2. Open the homepage in a fresh tab. Confirm the risk notice is the only dialog that opens. Acknowledge it, reload in the same tab and verify the homepage stays visible with no overlay. Repeat at mobile width. Scroll to the FAQ and search it. Confirm the theme toggle, consultation form and mobile navigation.
 3. Choose a term in /pricing, click Pay Now and create a new customer. Verify that the correct quote and consent appear. Compare the total to the Razorpay order amount. Cancel once, reload and resume the same order.
 4. Use the payment methods and credentials provided by Razorpay for Test Mode. Try a failed payment, then retry. The same customer account must persist. Check that an authorised payment appears as pending until it is captured.
 5. Complete one successful checkout. Verify capture, the payment ID and a successful webhook response in Razorpay. Verify one term, the amount, one downloadable PDF receipt and the customer's inbox. Refresh and sign in again. The same purchase should remain on the account. Compare it with the staff view in Subscribers and Payments. A matching lead that allows follow-up should show the activity.

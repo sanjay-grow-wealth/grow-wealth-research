@@ -413,8 +413,54 @@ function Staff({ u = {} }) {
     </>
   )
 }
+function ChangeOwnerPassword() {
+  const { me, act, notify } = useApp()
+  return (
+    <>
+      <Title tag={me.name} title="Change my password">
+        Saving signs you out on all devices. Sign in again with your new password.
+      </Title>
+      <Form
+        onSubmit={async (fields) => {
+          const result = await act('changeOwnerPassword', fields, { go: '/login' })
+          if (result) notify(result.msg)
+        }}
+      >
+        <input type="text" autoComplete="username" value={me.email} readOnly hidden />
+        <Field
+          label="Current password"
+          name="currentPassword"
+          type="password"
+          autoComplete="current-password"
+          required
+          maxLength={128}
+        />
+        <Field
+          label="New password"
+          name="newPassword"
+          type="password"
+          autoComplete="new-password"
+          hint="Use 12–128 characters. A unique phrase of several words is easier to remember."
+          required
+          minLength={12}
+          maxLength={128}
+        />
+        <Field
+          label="Confirm new password"
+          name="confirmPassword"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          maxLength={128}
+        />
+        <Submit>Change password and sign out</Submit>
+      </Form>
+    </>
+  )
+}
 export function Team() {
-  const { d, show } = useApp()
+  const { d, me, show } = useApp()
   return (
     <Table
       rows={d.people.filter((u) => u.role !== 'customer')}
@@ -428,6 +474,11 @@ export function Team() {
       ]}
       action={(u) => (u.role === 'owner' ? 'Protected' : button('Edit', () => show(<Staff u={u} />)))}
     >
+      {me.role === 'owner' && (
+        <button className="btn secondary small" onClick={() => show(<ChangeOwnerPassword />)}>
+          Change my password
+        </button>
+      )}
       <button className="btn small" onClick={() => show(<Staff />)}>
         <Plus />
         Add member

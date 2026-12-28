@@ -1,0 +1,420 @@
+diff --git a/CHANGES.md b/CHANGES.md
+index 6eb4e1572544f82f5f9e6604102a5556810fb436..a260993b2514213c9b68e34c1bcd18b49da5b64d 100644
+--- a/CHANGES.md
++++ b/CHANGES.md
+@@ -1,5 +1,11 @@
+ # Grow Wealth Research 2.1.0 change list
+ 
++## Homepage update
++
++The homepage now opens directly with the existing risk notice. Removed the separate chart dialog, its timer and its styles. The browser tests check the first visit and a same-tab reload. The original 2.1.0 release notes below describe the earlier package.
++
++## Original 2.1.0 release
++
+ Use the complete ZIP or merge every path below into the existing GoDaddy repository. Preserve the existing Git history, credentials, database, pricing and any later custom edits. Compare your branch first. The baseline here is Grow_Wealth_Research_GoDaddy.zip. No files were deleted.
+ 
+ ## Dependencies and order of deployment
+diff --git a/README.md b/README.md
+index 14cc676b1beb026e8897a335dc3a7d43ec5256a6..81f65936ae56aed942b6076750ca05a83c07a297 100644
+--- a/README.md
++++ b/README.md
+@@ -36,4 +36,4 @@ Open [the local app](http://127.0.0.1:3000). Use npm run build and npm start to
+ 
+ ## Branding and performance
+ 
+-The supplied logo is in branding/client-logo.webp. The website uses day and night variants, an app icon and branded receipt artwork. The intro lasts about 2.9 seconds once per browser tab on the public homepage. Skip intro, Escape and reduced-motion preferences are supported. The risk notice follows the intro. The homepage keeps core content in HTML, defers off-screen rendering, fetches the interactive FAQ near the viewport and loads the dashboard, checkout and export code only when needed.
++The supplied logo is in branding/client-logo.webp. The website uses day and night variants, an app icon and branded receipt artwork. The homepage opens directly. Visitors can acknowledge the risk notice once per tab when session storage is available. The homepage keeps core content in HTML, defers off-screen rendering, fetches the interactive FAQ near the viewport and loads the dashboard, checkout and export code only when needed.
+diff --git a/TESTS.md b/TESTS.md
+index 526daeee25618fc07fa276e3923e6f0067ddfab8..b2247e1c7bccd5d40a4a707daa6af43c20129685 100644
+--- a/TESTS.md
++++ b/TESTS.md
+@@ -8,7 +8,7 @@
+ | npm test | 19 passed, 0 failed |
+ | Local integration run | 66 API actions passed on an isolated MariaDB 11.8.9 database |
+ | Upgrade rehearsal | Initialized a disposable database with the previous GoDaddy release, then confirmed a saved configuration value and owner password survived the upgrade |
+-| Chromium | 129 width checks from 320 to 1440 CSS pixels, including public pages and signed-in desks |
++| Chromium | 130 width checks from 320 to 1440 CSS pixels, including public pages and signed-in desks |
+ | Automated accessibility | 19 axe scans reported no issues under the configured checks |
+ 
+ The integration harness substitutes Razorpay responses on loopback and supplies the hosted checkout callbacks through Playwright. Tests covered a closed window and resume, failed payment and retry, signature and amount rejection, repeated notifications, capture, a PDF download, returning-customer login, a scheduled renewal, a refund request, finance actions, CRM, permissions and the reminder job. The database and browser were real local instances. The tests did not contact the merchant's Razorpay account, GoDaddy MySQL, an external mail provider or a push device.
+@@ -20,7 +20,7 @@ The results do not certify accessibility, security, regulatory compliance, payme
+ Use the ordinary deployment in [GODADDY.md](GODADDY.md). Do not start the local fixture below. Preview and Publish share the hosted database. Use a controlled account and no real payment details.
+ 
+ 1. Check /api/health for status ok, database connected, checkout sandbox and paidAccess false. Owner sign-in at /login must open /admin with email and password. Review launch settings and programme prices, then sign out.
+-2. In a separate browser, verify that the chart can be skipped and the risk notice still works. Scroll to the FAQ and search it. Confirm the theme toggle, consultation form and mobile navigation.
++2. Open the homepage in a fresh tab. Confirm the risk notice is the only dialog that opens. Acknowledge it, reload in the same tab and verify the homepage stays visible with no overlay. Repeat at mobile width. Scroll to the FAQ and search it. Confirm the theme toggle, consultation form and mobile navigation.
+ 3. Choose a term in /pricing, click Pay Now and create a new customer. Verify that the correct quote and consent appear. Compare the total to the Razorpay order amount. Cancel once, reload and resume the same order.
+ 4. Use the payment methods and credentials provided by Razorpay for Test Mode. Try a failed payment, then retry. The same customer account must persist. Check that an authorised payment appears as pending until it is captured.
+ 5. Complete one successful checkout. Verify capture, the payment ID and a successful webhook response in Razorpay. Verify one term, the amount, one downloadable PDF receipt and the customer's inbox. Refresh and sign in again. The same purchase should remain on the account. Compare it with the staff view in Subscribers and Payments. A matching lead that allows follow-up should show the activity.
+diff --git a/app/globals.css b/app/globals.css
+index 2127cde5f5c2d36125173bfde23e5be01153515a..8a6745cd8262b6bab791e696396ddcb839872390 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -444,8 +444,7 @@ a:hover {
+   background: center / contain no-repeat url('/brand/day.webp');
+ }
+ :root[data-theme='dark'] .brandArt,
+-.rail .brandArt,
+-.marketIntro .brandArt {
++.rail .brandArt {
+   background-image: url('/brand/night.webp');
+ }
+ .footerGrid .brand {
+@@ -1786,128 +1785,6 @@ dialog::backdrop {
+     width: 96%;
+   }
+ }
+-html:has(dialog.marketIntro[open]) {
+-  overflow: hidden;
+-}
+-dialog.marketIntro {
+-  position: fixed;
+-  inset: 0;
+-  display: none;
+-  margin: 0;
+-  border: 0;
+-  border-radius: 0;
+-  width: 100%;
+-  height: 100dvh;
+-  max-width: 100%;
+-  max-height: 100dvh;
+-  background: radial-gradient(ellipse 72% 90% at 48% 45%, #152e60 0%, #0b1937 55%, #07122b);
+-  color: #fff;
+-  overflow: hidden;
+-}
+-dialog.marketIntro[open] {
+-  display: grid;
+-  place-items: center;
+-  animation: leaveIntro 2.9s ease both;
+-}
+-dialog.marketIntro::backdrop {
+-  background: transparent;
+-  backdrop-filter: none;
+-}
+-.marketIntro > div {
+-  width: min(80vw, 460px);
+-  text-align: center;
+-}
+-.marketIntro .brandArt {
+-  width: min(70%, 280px);
+-  margin: clamp(12px, 5vh, 40px) auto 0;
+-  animation: candle 0.85s 0.55s ease-out both;
+-}
+-.marketIntro svg {
+-  width: 100%;
+-  max-height: 42vh;
+-  display: block;
+-  overflow: visible;
+-}
+-.marketIntro .trace {
+-  stroke-dasharray: 1;
+-  animation: chartLine 1.95s 0.18s cubic-bezier(0.4, 0.19, 0.36, 1) both;
+-}
+-.marketIntro .wash {
+-  animation: softIn 1.45s 0.52s ease both;
+-}
+-.marketIntro circle {
+-  transform-origin: 370px 11px;
+-  animation: finishPoint 0.56s 1.86s ease both;
+-}
+-.marketIntro g {
+-  transform-origin: center bottom;
+-  animation: candle 0.54s ease both;
+-}
+-.marketIntro button {
+-  position: absolute;
+-  right: clamp(14px, 4vw, 60px);
+-  bottom: max(18px, env(safe-area-inset-bottom));
+-  border: 1px solid #97a9d2;
+-  color: #fff;
+-  border-radius: 100px;
+-  font-size: 0.94rem;
+-  min-height: 46px;
+-  padding: 8px 21px;
+-  background: #0e234b;
+-}
+-.marketIntro button:focus-visible {
+-  outline: 3px solid #ffbe73;
+-  outline-offset: 4px;
+-}
+-@keyframes leaveIntro {
+-  0%,
+-  84% {
+-    opacity: 1;
+-  }
+-  100% {
+-    opacity: 0;
+-  }
+-}
+-@keyframes softIn {
+-  from {
+-    opacity: 0;
+-  }
+-  to {
+-    opacity: 1;
+-  }
+-}
+-@keyframes chartLine {
+-  from {
+-    stroke-dashoffset: 1;
+-  }
+-  to {
+-    stroke-dashoffset: 0;
+-  }
+-}
+-@keyframes candle {
+-  from {
+-    opacity: 0;
+-    transform: translateY(14px);
+-  }
+-  to {
+-    opacity: 1;
+-    transform: translateY(0);
+-  }
+-}
+-@keyframes finishPoint {
+-  from {
+-    opacity: 0;
+-    transform: scale(0.3);
+-  }
+-  65% {
+-    opacity: 1;
+-    transform: scale(1.45);
+-  }
+-  to {
+-    opacity: 1;
+-    transform: scale(1);
+-  }
+-}
+ .revealBlock {
+   content-visibility: auto;
+   contain-intrinsic-size: auto 480px;
+@@ -1935,9 +1812,6 @@ dialog.marketIntro::backdrop {
+   .revealBlock {
+     content-visibility: visible;
+   }
+-  .marketIntro[open] {
+-    display: none !important;
+-  }
+ }
+ .sandboxNote {
+   padding: 12px 16px;
+diff --git a/components/MarketIntro.js b/components/MarketIntro.js
+deleted file mode 100644
+index 285a28b623dab96ad96d1338ae392521e3d91594..0000000000000000000000000000000000000000
+--- a/components/MarketIntro.js
++++ /dev/null
+@@ -1,70 +0,0 @@
+-import { useEffect, useRef } from 'react'
+-
+-export default function MarketIntro({ done }) {
+-  const ref = useRef(null)
+-  useEffect(() => {
+-    const dialog = ref.current
+-    if (!dialog?.showModal) {
+-      done()
+-      return
+-    }
+-    dialog.showModal()
+-    const t = setTimeout(done, 2900)
+-    return () => {
+-      clearTimeout(t)
+-      dialog.close()
+-    }
+-  }, [done])
+-  return (
+-    <dialog
+-      className="marketIntro"
+-      ref={ref}
+-      aria-label="Grow Wealth Research introduction"
+-      onCancel={(e) => {
+-        e.preventDefault()
+-        done()
+-      }}
+-    >
+-      <div>
+-        <svg aria-hidden="true" viewBox="0 0 380 132" fill="none">
+-          <defs>
+-            <linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
+-              <stop stopColor="#709cff" stopOpacity=".42" />
+-              <stop offset="1" stopColor="#709cff" stopOpacity="0" />
+-            </linearGradient>
+-          </defs>
+-          <path stroke="#ffffff1f" strokeDasharray="3 6" d="M0 28H380M0 62H380M0 96H380" />
+-          <path
+-            className="wash"
+-            fill="url(#wash)"
+-            d="M7 102L44 90L71 98L120 58L148 72L185 43L215 65L250 46L276 58L316 26L336 37L370 11V132H7Z"
+-          />
+-          {[95, 85, 93, 79, 60, 73, 67, 45, 52, 64, 55, 40, 56, 39, 22, 36, 16].map((y, i) => (
+-            <g
+-              key={i}
+-              stroke={i % 3 === 2 ? '#ff905e' : '#7da6ff'}
+-              strokeLinecap="round"
+-              style={{ animationDelay: i * 92 + 'ms' }}
+-            >
+-              <path d={'M' + (i * 21 + 18) + ' ' + (y - 13) + 'v32'} />
+-              <path strokeWidth="7" d={'M' + (i * 21 + 18) + ' ' + (y - 5) + 'v15'} />
+-            </g>
+-          ))}
+-          <path
+-            className="trace"
+-            pathLength="1"
+-            stroke="#fff"
+-            strokeWidth="3"
+-            strokeLinejoin="round"
+-            d="M7 102L44 90L71 98L120 58L148 72L185 43L215 65L250 46L276 58L316 26L336 37L370 11"
+-          />
+-          <circle cx="370" cy="11" r="5" fill="#ff905e" />
+-        </svg>
+-        <span className="brandArt" />
+-      </div>
+-      <button type="button" onClick={done}>
+-        Skip intro
+-      </button>
+-    </dialog>
+-  )
+-}
+diff --git a/components/Shared.js b/components/Shared.js
+index 1e28f3289d55d92bb0f06abf202c1b739202d6fb..4492f2ad6d16c72db09546180e07646867a78f75 100644
+--- a/components/Shared.js
++++ b/components/Shared.js
+@@ -15,12 +15,10 @@ import {
+ } from 'lucide-react'
+ import { roles, programmes, publicInfo, statusColor, whatsapp } from '../lib/catalog.mjs'
+ 
+-import MarketIntro from './MarketIntro'
+ const App = createContext(null)
+ export const useApp = () => useContext(App)
+ export function Provider({ children, initial }) {
+   const [d, setData] = useState(initial),
+-    [intro, setIntro] = useState(false),
+     [ready, setReady] = useState(false),
+     [modal, setModal] = useState(),
+     [dialogKey, setDialogKey] = useState(0),
+@@ -85,26 +83,13 @@ export function Provider({ children, initial }) {
+     if (identity.current && identity.current !== d.me?.id) close()
+     identity.current = d.me?.id
+   }, [d.me?.id, close])
+-  const finishIntro = useCallback(() => {
+-    try {
+-      sessionStorage.setItem('gwr-intro', '1')
+-    } catch {}
+-    setIntro(false)
+-    if (!document.querySelector('dialog[open]:not(.marketIntro)')) show(<Notice />)
+-  }, [show])
+   useEffect(() => {
+-    if (route !== '/' || d.me) {
+-      setIntro(false)
+-      return
+-    }
+-    let seen = false
++    if (route !== '/' || d.me?.id) return
+     try {
+       if (sessionStorage.getItem('gwr-notice')) return
+-      seen = sessionStorage.getItem('gwr-intro')
+     } catch {}
+-    if (seen || window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishIntro()
+-    else setIntro(true)
+-  }, [route, d.me?.id, finishIntro])
++    if (!document.querySelector('dialog[open]')) show(<Notice />)
++  }, [route, d.me?.id, show])
+   function theme() {
+     const t = dark ? 'light' : 'dark'
+     document.documentElement.dataset.theme = t
+@@ -179,7 +164,6 @@ export function Provider({ children, initial }) {
+         </div>
+       )}
+       {children}
+-      {intro && route === '/' && !modal && <MarketIntro done={finishIntro} />}
+       {modal && (
+         <Modal key={dialogKey} notice={modal.type === Notice}>
+           {modal}
+diff --git a/tests/browser.mjs b/tests/browser.mjs
+index 3ad9c8244b62c84b7f5361deb25367e6a1af887b..766b402b75689524c32428e02840efa49b58624f 100644
+--- a/tests/browser.mjs
++++ b/tests/browser.mjs
+@@ -16,6 +16,30 @@ const browser = await chromium.launch({
+ })
+ const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 960 } })
+ const page = await ctx.newPage()
++// Record every opening, including dialogs that disappear before the first assertion.
++await page.addInitScript(() => {
++  if (location.pathname !== '/') return
++  window.homeDialogs = []
++  new MutationObserver((changes) => {
++    for (const { target, oldValue } of changes) {
++      if (target.tagName === 'DIALOG' && oldValue === null)
++        window.homeDialogs.push(target.getAttribute('aria-label'))
++    }
++  }).observe(document, {
++    subtree: true,
++    attributes: true,
++    attributeFilter: ['open'],
++    attributeOldValue: true,
++  })
++})
++async function checkArrival(expectNotice) {
++  if (expectNotice) await btn('I understand').waitFor()
++  assert.deepEqual(
++    await page.evaluate(() => window.homeDialogs),
++    expectNotice ? ['Important risk notice'] : [],
++  )
++  assert.equal(await page.evaluate(() => sessionStorage.getItem('gwr-intro')), null)
++}
+ assert.equal(process.env.RAZORPAY_KEY_ID, 'rzp_test_LocalOnly')
+ let opens = 0
+ await page.exposeFunction('checkoutFixture', async (options) => {
+@@ -135,14 +159,11 @@ async function goto(url, admin = false) {
+ const mark = String(Date.now())
+ try {
+   await goto('/')
+-  await btn('Skip intro').waitFor()
+-  await page.waitForTimeout(1450)
+-  await shot('intro')
+-  await btn('Skip intro').click()
+-  await btn('I understand').waitFor()
++  await checkArrival(true)
++  await shot('notice')
+   await scan('notice')
+   await btn('I understand').click()
+-  await page.locator('.marketIntro').waitFor({ state: 'hidden' })
++  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+   await logoCheck('header', 'day')
+   await logoCheck('footer', 'day')
+   for (const icon of ['/icon.png', '/apple-icon.png', '/brand/mark.png']) {
+@@ -165,7 +186,6 @@ try {
+   await logoCheck('footer', 'night')
+   await shot('night')
+   await scan('night')
+-  await page.locator('.marketIntro').waitFor({ state: 'hidden' })
+   await btn('Use light mode').click()
+   await page.getByRole('button', { name: 'Free consultation', exact: true }).first().click()
+   const dlg = page.getByRole('dialog')
+@@ -345,20 +365,18 @@ try {
+   await page.evaluate(() => sessionStorage.clear())
+   await page.emulateMedia({ reducedMotion: 'reduce' })
+   await goto('/')
+-  await btn('I understand').waitFor()
+-  assert.equal(await page.locator('.marketIntro').isVisible(), false)
++  await checkArrival(true)
+   await btn('I understand').click()
+   await page.evaluate(() => sessionStorage.clear())
+   await page.emulateMedia({ reducedMotion: 'no-preference' })
++  await width(390)
+   await goto('/')
+-  await btn('Skip intro').waitFor()
+-  const started = Date.now()
+-  await btn('I understand').waitFor()
+-  assert(Date.now() - started > 2050)
++  await checkArrival(true)
+   await btn('I understand').click()
+-  await page.reload()
++  await Promise.all([page.waitForResponse('**/api/desk'), page.reload()])
+   await page.locator('#main').waitFor()
+-  assert.equal(await page.locator('.marketIntro').count(), 0)
++  await btn('Open menu').click()
++  await checkArrival(false)
+   console.log(
+     'Width checks',
+     checks,

@@ -16,6 +16,30 @@ const browser = await chromium.launch({
 })
 const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 960 } })
 const page = await ctx.newPage()
+// Record every opening, including dialogs that disappear before the first assertion.
+await page.addInitScript(() => {
+  if (location.pathname !== '/') return
+  window.homeDialogs = []
+  new MutationObserver((changes) => {
+    for (const { target, oldValue } of changes) {
+      if (target.tagName === 'DIALOG' && oldValue === null)
+        window.homeDialogs.push(target.getAttribute('aria-label'))
+    }
+  }).observe(document, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['open'],
+    attributeOldValue: true,
+  })
+})
+async function checkArrival(expectNotice) {
+  if (expectNotice) await btn('I understand').waitFor()
+  assert.deepEqual(
+    await page.evaluate(() => window.homeDialogs),
+    expectNotice ? ['Important risk notice'] : [],
+  )
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('gwr-intro')), null)
+}
 assert.equal(process.env.RAZORPAY_KEY_ID, 'rzp_test_LocalOnly')
 let opens = 0
 await page.exposeFunction('checkoutFixture', async (options) => {
@@ -135,14 +159,11 @@ async function goto(url, admin = false) {
 const mark = String(Date.now())
 try {
   await goto('/')
-  await btn('Skip intro').waitFor()
-  await page.waitForTimeout(1450)
-  await shot('intro')
-  await btn('Skip intro').click()
-  await btn('I understand').waitFor()
+  await checkArrival(true)
+  await shot('notice')
   await scan('notice')
   await btn('I understand').click()
-  await page.locator('.marketIntro').waitFor({ state: 'hidden' })
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
   await logoCheck('header', 'day')
   await logoCheck('footer', 'day')
   for (const icon of ['/icon.png', '/apple-icon.png', '/brand/mark.png']) {
@@ -165,7 +186,6 @@ try {
   await logoCheck('footer', 'night')
   await shot('night')
   await scan('night')
-  await page.locator('.marketIntro').waitFor({ state: 'hidden' })
   await btn('Use light mode').click()
   await page.getByRole('button', { name: 'Free consultation', exact: true }).first().click()
   const dlg = page.getByRole('dialog')
@@ -345,20 +365,18 @@ try {
   await page.evaluate(() => sessionStorage.clear())
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await goto('/')
-  await btn('I understand').waitFor()
-  assert.equal(await page.locator('.marketIntro').isVisible(), false)
+  await checkArrival(true)
   await btn('I understand').click()
   await page.evaluate(() => sessionStorage.clear())
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await width(390)
   await goto('/')
-  await btn('Skip intro').waitFor()
-  const started = Date.now()
-  await btn('I understand').waitFor()
-  assert(Date.now() - started > 2050)
+  await checkArrival(true)
   await btn('I understand').click()
-  await page.reload()
+  await Promise.all([page.waitForResponse('**/api/desk'), page.reload()])
   await page.locator('#main').waitFor()
-  assert.equal(await page.locator('.marketIntro').count(), 0)
+  await btn('Open menu').click()
+  await checkArrival(false)
   console.log(
     'Width checks',
     checks,

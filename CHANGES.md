@@ -1,5 +1,11 @@
 # Grow Wealth Research 2.1.0 change list
 
+## Homepage update
+
+The homepage now opens directly with the existing risk notice. Removed the separate chart dialog, its timer and its styles. The browser tests check the first visit and a same-tab reload. The original 2.1.0 release notes below describe the earlier package.
+
+## Original 2.1.0 release
+
 Use the complete ZIP or merge every path below into the existing GoDaddy repository. Preserve the existing Git history, credentials, database, pricing and any later custom edits. Compare your branch first. The baseline here is Grow_Wealth_Research_GoDaddy.zip. No files were deleted.
 
 ## Dependencies and order of deployment

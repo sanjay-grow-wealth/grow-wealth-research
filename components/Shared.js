@@ -15,12 +15,10 @@ import {
 } from 'lucide-react'
 import { roles, programmes, publicInfo, statusColor, whatsapp } from '../lib/catalog.mjs'
 
-import MarketIntro from './MarketIntro'
 const App = createContext(null)
 export const useApp = () => useContext(App)
 export function Provider({ children, initial }) {
   const [d, setData] = useState(initial),
-    [intro, setIntro] = useState(false),
     [ready, setReady] = useState(false),
     [modal, setModal] = useState(),
     [dialogKey, setDialogKey] = useState(0),
@@ -85,26 +83,13 @@ export function Provider({ children, initial }) {
     if (identity.current && identity.current !== d.me?.id) close()
     identity.current = d.me?.id
   }, [d.me?.id, close])
-  const finishIntro = useCallback(() => {
-    try {
-      sessionStorage.setItem('gwr-intro', '1')
-    } catch {}
-    setIntro(false)
-    if (!document.querySelector('dialog[open]:not(.marketIntro)')) show(<Notice />)
-  }, [show])
   useEffect(() => {
-    if (route !== '/' || d.me) {
-      setIntro(false)
-      return
-    }
-    let seen = false
+    if (route !== '/' || d.me?.id) return
     try {
       if (sessionStorage.getItem('gwr-notice')) return
-      seen = sessionStorage.getItem('gwr-intro')
     } catch {}
-    if (seen || window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishIntro()
-    else setIntro(true)
-  }, [route, d.me?.id, finishIntro])
+    if (!document.querySelector('dialog[open]')) show(<Notice />)
+  }, [route, d.me?.id, show])
   function theme() {
     const t = dark ? 'light' : 'dark'
     document.documentElement.dataset.theme = t
@@ -179,7 +164,6 @@ export function Provider({ children, initial }) {
         </div>
       )}
       {children}
-      {intro && route === '/' && !modal && <MarketIntro done={finishIntro} />}
       {modal && (
         <Modal key={dialogKey} notice={modal.type === Notice}>
           {modal}

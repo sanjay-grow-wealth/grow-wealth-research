@@ -46,6 +46,12 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 For a first installation only, run npm run setup in a new local project with no .env. It asks for Sanjay's email, creates a random password shown once and writes the private configuration. Save the password safely. Use the generated ADMIN_EMAIL, ADMIN_PASSWORD_HASH, AUTH_SECRET and CRON_SECRET in the dashboard. Set the correct hosted APP_URL and preserve the hosted DB_* fields. The first successful database initialization seeds Sanjay Gupta. A later setup run cannot reset a stored owner.
 
+### Changing Sanjay’s existing password
+
+After publishing, sign in as the owner and open **Team & roles → Change my password**. Enter the current password, choose a different password of 12–128 characters and enter it again. Save it in a password manager, then select **Change password and sign out**. Sign in again with the new password. All of Sanjay's previous sessions end. Other accounts stay signed in.
+
+The change is stored in the existing database. Leave the initial GoDaddy settings in place. Preview and Publish share this database, so a password change in Preview also changes the live account. The form requires the current password. It cannot recover a lost one.
+
 ## 3. Connect Razorpay
 
 1. In the merchant dashboard select **Test Mode** and use the API key pair from that mode. Confirm automatic capture is enabled. An authorisation alone leaves the plan pending.
@@ -64,7 +70,7 @@ Read Razorpay's [Standard Checkout integration](https://razorpay.com/docs/paymen
 
 1. Save the secrets and rebuild or restart the matching environment. Review **Overview → Preview** and select **Publish to Live** for the intended commit when ready. GoDaddy publication makes the pages public. Razorpay remains in its sandbox. Visitors will be able to create actual database records.
 2. Open [health](https://growwealthresearch.com/api/health). Expect status **ok**, database **connected**, checkout **sandbox**, paidAccess **false**. This checks local configuration and database availability. A successful order proves Razorpay accepted the keys.
-3. Open [login](https://growwealthresearch.com/login) and enter Sanjay's saved email and original password. Owner sign-in opens /admin. The password hash is never the password. Public account creation always creates a customer. Customer password recovery requires verified SMTP settings and cannot reset the owner.
+3. Open [login](https://growwealthresearch.com/login) and enter Sanjay's saved email and current password. Owner sign-in opens /admin. The password hash is never the password. Public account creation always creates a customer. Customer password recovery requires verified SMTP settings and cannot reset the owner.
 4. In **Launch settings**, check the checkout and webhook indicators. Clear the pause checkbox if you want to exercise checkout. In **Plans & pricing**, confirm that the desired plans are active with a nonzero price for your term.
 5. Use a separate browser profile for the customer. Start at [pricing](https://growwealthresearch.com/pricing). Follow the checklist in TESTS.md. Confirm the event received a 2xx response in Razorpay. Avoid using personal payment credentials.
 6. To close public checkout after review, set PAYMENT_MODE to off and restart the app. Enquiries, account access and earlier receipts remain. Keep the webhook active for delayed confirmations. For an urgent pause use Launch settings. That control also pauses internal publication.
@@ -76,7 +82,7 @@ Read Razorpay's [Standard Checkout integration](https://razorpay.com/docs/paymen
 | Enquire appears instead of Pay Now | Check Publish secrets, the rzp_test_ prefix, the matching secret, PAYMENT_MODE and the pause switch. Rebuild or restart the correct environment. |
 | No plans or offline banner | Check /api/health and GoDaddy Runtime Logs. Check required owner variables, the automatically attached database and the plans in the admin catalogue. The app reads config/pricing.csv from the project root. |
 | Sign-in form rejects the request | APP_URL must match the request origin. Use the root domain over HTTPS. Check the deployed commit and current browser cookies. The www alias also needs working DNS and TLS. |
-| Wrong credentials | Use the original owner email and password stored at initial setup. Replacing the initial hash does not rotate a stored owner. Rate limiting can require a wait after repeated failures. |
+| Wrong credentials | Use the saved owner email and most recent password. Replacing the initial hash does not rotate a stored owner. Rate limiting can require a wait after repeated failures. |
 | Payment remains pending | Compare the order ID in the merchant dashboard. Confirm capture and webhook delivery. Use Check payment status in the saved order before retrying. |
 | Razorpay API error | Check that both keys are from the same merchant and mode, that no quotes or spaces were pasted and that the gateway accepts the chosen amount. Review the server status code without printing secrets. |
 | Webhook rejected | Confirm the exact endpoint, event mode, signing secret, content type and unchanged body. A public GET to the endpoint is not a delivery check. |
