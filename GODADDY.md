@@ -48,7 +48,9 @@ For a first installation only, run npm run setup in a new local project with no 
 
 ### Changing Sanjay’s existing password
 
-After publishing, sign in as the owner and open **Team & roles → Change my password**. Enter the current password, choose a different password of 12–128 characters and enter it again. Save it in a password manager, then select **Change password and sign out**. Sign in again with the new password. All of Sanjay's previous sessions end. Other accounts stay signed in.
+After publishing, sign in as the owner and open **Team & roles → Change my password**. Enter the current password, choose a different password and enter it again. Save it in a password manager, then select **Change password and sign out**. Sign in again with the new password. All of Sanjay's previous sessions end. Other accounts stay signed in.
+
+Customer, team and owner passwords have no fixed character count. New passwords must contain at least one non-whitespace character. Spaces are preserved. The existing request size limit still applies. Choose a long, unique passphrase for each account, especially for the owner.
 
 The change is stored in the existing database. Leave the initial GoDaddy settings in place. Preview and Publish share this database, so a password change in Preview also changes the live account. The form requires the current password. It cannot recover a lost one.
 

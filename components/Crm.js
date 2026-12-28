@@ -399,9 +399,7 @@ function Staff({ u = {} }) {
         <Field
           name="password"
           type="password"
-          label={u.id ? 'Reset password (optional)' : 'Password (12+ characters)'}
-          minLength={12}
-          maxLength={96}
+          label={u.id ? 'Reset password (optional)' : 'Password'}
           autoComplete="new-password"
           required={!u.id}
         />
@@ -433,17 +431,14 @@ function ChangeOwnerPassword() {
           type="password"
           autoComplete="current-password"
           required
-          maxLength={128}
         />
         <Field
           label="New password"
           name="newPassword"
           type="password"
           autoComplete="new-password"
-          hint="Use 12–128 characters. A unique phrase of several words is easier to remember."
+          hint="A unique phrase of several words is easier to remember."
           required
-          minLength={12}
-          maxLength={128}
         />
         <Field
           label="Confirm new password"
@@ -451,8 +446,6 @@ function ChangeOwnerPassword() {
           type="password"
           autoComplete="new-password"
           required
-          minLength={12}
-          maxLength={128}
         />
         <Submit>Change password and sign out</Submit>
       </Form>

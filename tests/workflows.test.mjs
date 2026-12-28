@@ -41,6 +41,55 @@ function fixture() {
   for (const u of s.people) s.sessions[u.id] = { id: u.id, expires: Date.now() + 60000 }
   return s
 }
+test('passwords keep every character and reject blank or missing values', async () => {
+  for (const value of ['', '   ', null, undefined, 123, false]) {
+    await assert.rejects(password(value), { status: 400 })
+  }
+  const phrase = ' ' + 'a'.repeat(256) + '🌻 '
+  const stored = await password(phrase)
+  assert(await matches(phrase, stored))
+  assert(!(await matches(phrase.trim(), stored)))
+  assert(!(await matches(phrase.slice(0, 128), stored)))
+  assert(!(await matches('', stored)))
+})
+test('customer sign-up, recovery and login accept short passwords', async () => {
+  const s = fixture()
+  const email = 'newcustomer@example.test'
+  const previous = process.env.AUTH_SECRET
+  process.env.AUTH_SECRET = randomBytes(32).toString('hex')
+  try {
+    const account = await apply(s, '', 'register', {
+      name: 'Sample Subscriber',
+      phone: '9000000000',
+      email,
+      agree: true,
+      password: 'x',
+    })
+    await apply(s, account.token, 'logout')
+    const session = await apply(s, '', 'login', { email, password: 'x' })
+    await apply(s, session.token, 'logout')
+    const ctx = { smtp: true }
+    await apply(s, '', 'recover', { email }, ctx)
+    const code = ctx.mail.text.match(/\b\d{8}\b/)[0]
+    await apply(s, '', 'resetPassword', { email, code, password: 'tiny' })
+    await assert.rejects(apply(s, '', 'login', { email, password: 'x' }), { status: 401 })
+    assert((await apply(s, '', 'login', { email, password: 'tiny' })).token)
+  } finally {
+    if (previous === undefined) delete process.env.AUTH_SECRET
+    else process.env.AUTH_SECRET = previous
+  }
+})
+test('staff password changes accept short and long values and leave an empty optional edit alone', async () => {
+  const s = fixture()
+  const staff = { name: 'Staff', email: 'new@example.test', role: 'analyst', active: true }
+  await apply(s, 'owner', 'staff', { ...staff, password: 'x' })
+  const u = s.people.find((p) => p.email === staff.email)
+  await apply(s, 'owner', 'staff', { ...staff, id: u.id, password: '' })
+  assert(await matches('x', u.password))
+  const value = 'l'.repeat(180)
+  await apply(s, 'owner', 'staff', { ...staff, id: u.id, password: value })
+  assert((await apply(s, '', 'login', { email: staff.email, password: value })).token)
+})
 test('password change is restricted to the signed-in owner', async () => {
   const s = fixture()
   for (const token of ['', ...Object.keys(s.sessions).filter((k) => k !== 'owner')]) {
@@ -56,9 +105,9 @@ test('failed password checks keep the account and its sessions intact', async ()
   for (const [old, value, confirm] of [
     ['incorrect password', next, next],
     [currentPassword, next, next + 'x'],
-    [currentPassword, 'short', 'short'],
+    [currentPassword, '', ''],
     [currentPassword, ' '.repeat(16), ' '.repeat(16)],
-    [currentPassword, 'x'.repeat(129), 'x'.repeat(129)],
+    [currentPassword, undefined, undefined],
     [currentPassword, currentPassword, currentPassword],
   ]) {
     await assert.rejects(
@@ -75,7 +124,7 @@ test('failed password checks keep the account and its sessions intact', async ()
 test('owner password update ends all owner sessions and keeps credentials out of the audit', async () => {
   const s = fixture()
   const currentPassword = randomBytes(18).toString('hex')
-  const next = 'Sample phrase ' + randomBytes(8).toString('hex')
+  const next = 'x'
   s.people[0].password = await password(currentPassword)
   s.sessions.second = { ...s.sessions.owner }
   const result = await apply(s, 'owner', 'changeOwnerPassword', {

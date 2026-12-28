@@ -341,10 +341,8 @@ export function Auth({ signup }) {
                   name="password"
                   type="password"
                   label={view === 'resetPassword' ? 'New password' : 'Password'}
-                  minLength={12}
-                  maxLength={128}
                   required
-                  hint={view === 'login' ? '' : '12–128 characters. Use a unique password.'}
+                  hint={view === 'login' ? '' : 'Use a long, unique password.'}
                   autoComplete={view === 'login' ? 'current-password' : 'new-password'}
                 />
               )}
