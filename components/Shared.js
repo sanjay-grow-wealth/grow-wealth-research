@@ -15,10 +15,12 @@ import {
 } from 'lucide-react'
 import { roles, programmes, publicInfo, statusColor, whatsapp } from '../lib/catalog.mjs'
 
+import MarketIntro from './MarketIntro'
 const App = createContext(null)
 export const useApp = () => useContext(App)
 export function Provider({ children, initial }) {
   const [d, setData] = useState(initial),
+    [intro, setIntro] = useState(false),
     [ready, setReady] = useState(false),
     [modal, setModal] = useState(),
     [dialogKey, setDialogKey] = useState(0),
@@ -58,9 +60,7 @@ export function Provider({ children, initial }) {
       if (result.unchanged) return
       if (id === version.current) {
         revision.current = result.data.rev
-        setData((old) =>
-          old.rev === result.data.rev && old.me?.id === result.data.me?.id ? old : result.data,
-        )
+        setData(result.data)
         setReady(true)
       }
     } catch {
@@ -85,19 +85,26 @@ export function Provider({ children, initial }) {
     if (identity.current && identity.current !== d.me?.id) close()
     identity.current = d.me?.id
   }, [d.me?.id, close])
+  const finishIntro = useCallback(() => {
+    try {
+      sessionStorage.setItem('gwr-intro', '1')
+    } catch {}
+    setIntro(false)
+    if (!document.querySelector('dialog[open]:not(.marketIntro)')) show(<Notice />)
+  }, [show])
   useEffect(() => {
-    if (route !== '/' || d.me) return
+    if (route !== '/' || d.me) {
+      setIntro(false)
+      return
+    }
+    let seen = false
     try {
       if (sessionStorage.getItem('gwr-notice')) return
+      seen = sessionStorage.getItem('gwr-intro')
     } catch {}
-    const t = setTimeout(
-      () => {
-        if (!document.querySelector('dialog[open]')) show(<Notice />)
-      },
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 850,
-    )
-    return () => clearTimeout(t)
-  }, [route, d.me?.id, show])
+    if (seen || window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishIntro()
+    else setIntro(true)
+  }, [route, d.me?.id, finishIntro])
   function theme() {
     const t = dark ? 'light' : 'dark'
     document.documentElement.dataset.theme = t
@@ -130,7 +137,7 @@ export function Provider({ children, initial }) {
       revision.current = result.data.rev
       setData(result.data)
       if (!opts.keep) close()
-      if (!opts.quiet) notify(result.msg)
+      if (!opts.quiet && !opts.go) notify(result.msg)
       if (opts.go) router.push(typeof opts.go === 'function' ? opts.go(result) : opts.go)
       return result
     } catch (e) {
@@ -172,6 +179,7 @@ export function Provider({ children, initial }) {
         </div>
       )}
       {children}
+      {intro && route === '/' && !modal && <MarketIntro done={finishIntro} />}
       {modal && (
         <Modal key={dialogKey} notice={modal.type === Notice}>
           {modal}
@@ -269,11 +277,11 @@ export function Theme() {
     </button>
   )
 }
-export function Title({ tag, title, children }) {
+export function Title({ tag, title, children, as: Heading = 'h2' }) {
   return (
     <div className="modalTitle">
       <small className="over">{tag}</small>
-      <h2>{title}</h2>
+      <Heading>{title}</Heading>
       {children && <p>{children}</p>}
     </div>
   )
@@ -295,7 +303,7 @@ function Notice() {
         </p>
         <p>
           <strong>Keep your account secure.</strong> Never share a trading password, OTP or bank details.
-          Subscriptions are closed. We do not collect money or identity documents here.
+          Only preview plans are available. No money or identity documents are collected.
         </p>
       </div>
       <button

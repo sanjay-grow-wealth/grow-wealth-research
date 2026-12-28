@@ -1,6 +1,6 @@
 {
   "name": "grow-wealth-research",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "engines": {
     "node": ">=22.18.0"
@@ -27,10 +27,8 @@
     "mysql2": "3.27.0",
     "next": "16.5.3",
     "nodemailer": "11.4.1",
-    "otpauth": "9.6.0",
     "papaparse": "5.7.2",
     "pdf-lib": "1.17.1",
-    "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "web-push": "4.0.0"

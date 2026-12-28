@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Plus, Phone, Upload } from 'lucide-react'
 import { useApp, Field, Form, Title, Submit, Tick, Badge, useContact, CaseForm } from './Shared'
-import { day, date, eligible, roles, statuses, offset } from '../lib/catalog.mjs'
+import { day, date, eligible, currentTerm, roles, statuses, offset } from '../lib/catalog.mjs'
 import { Table, Detail, Timeline, button, col, tag, when, person, service } from './Tables'
 import { sheet, leadsFile, pdf } from './Files'
 
@@ -257,16 +257,15 @@ function Customer({ user: u, review }) {
     subs = d.subs.filter((x) => x.uid === u.id)
   return (
     <div className="roomy stack">
-      <Title tag={u.id + ' · ' + u.kyc} title={u.name}>
+      <Title tag={u.id + ' · Subscriber'} title={u.name}>
         {u.email} · {u.phone}
       </Title>
       <Detail
         pairs={[
-          ['Verification', u.kycRef || u.check || '—'],
-          ['Last check', date(u.checked, true)],
-          ['Method', u.check || '—'],
-          ['Reason', u.reason || '—'],
-          ['Selected service', service(d, u.selection?.plan) || '—'],
+          [
+            'Selected service',
+            service(d, u.selection?.plan || subs.find((x) => currentTerm(x))?.plan) || '—',
+          ],
           [
             'Consent',
             date(u.selection?.consent?.at || d.payments.find((x) => x.uid === u.id)?.consent?.at, true),
@@ -275,9 +274,11 @@ function Customer({ user: u, review }) {
             'Access',
             u.hold
               ? 'On hold'
-              : subs.some((x) => eligible(x)) && u.kyc === 'Approved'
-                ? 'Enabled'
-                : 'No entitlement',
+              : subs.some((x) => x.test && currentTerm(x))
+                ? 'Preview only'
+                : subs.some((x) => eligible(x)) && u.kyc === 'Approved'
+                  ? 'Enabled'
+                  : 'No entitlement',
           ],
           ['Family', u.family],
         ]}
@@ -316,7 +317,7 @@ export function Customers({ review = false }) {
   const rows = d.people
     .filter(
       (x) =>
-        x.role === 'customer' && (!renew || plans(x).some((s) => eligible(s) && s.end <= offset(7))),
+        x.role === 'customer' && (!renew || plans(x).some((s) => currentTerm(s) && s.end <= offset(7))),
     )
     .sort((a, b) => Number(b.kyc === 'Pending') - Number(a.kyc === 'Pending'))
   return (
@@ -326,7 +327,7 @@ export function Customers({ review = false }) {
       rows={rows}
       cols={[
         col('Name', 'name'),
-        tag('KYC', 'kyc'),
+
         ...(review
           ? [
               col('Route', 'check', null, true),
@@ -340,8 +341,8 @@ export function Customers({ review = false }) {
                 (u) =>
                   u.hold
                     ? 'On hold'
-                    : u.kyc !== 'Approved'
-                      ? 'KYC required'
+                    : plans(u).some((s) => s.test && currentTerm(s))
+                      ? 'Preview only'
                       : plans(u).some((s) => eligible(s))
                         ? 'Active'
                         : plans(u).some((s) => s.status === 'Expired')
@@ -506,15 +507,8 @@ export function Profile() {
       <p>
         {me.email} · {me.id}
       </p>
-      <Detail
-        pairs={[
-          ['KYC', me.kyc],
-          ['Verification reference', me.kycRef || me.check],
-          ['Verified email', me.verified ? 'Yes' : 'No'],
-          ['Latest review', me.reason || '—'],
-        ]}
-      />
-      <VerificationLog u={me} />
+      <Detail pairs={[['Verified email', me.verified ? 'Yes' : 'No']]} />
+
       <VerifyEmail />
       <PushSettings />
       {me.selection && (

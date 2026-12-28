@@ -3,141 +3,172 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Download, Plus } from 'lucide-react'
 import { useApp, Field, Form, Title, Submit, Tick, Badge, Confirm, Empty } from './Shared'
-import { day, date, total, money, periods, refundAmount, tax } from '../lib/catalog.mjs'
-import { Table, Detail, button, col, tag, when, service } from './Tables'
+import { day, date, money, periods, tax } from '../lib/catalog.mjs'
+import { Table, Detail, button, col, tag, when } from './Tables'
 import { Checkout } from './Subscribe'
 import { parseSheet } from '../lib/prices.mjs'
 import { invoice } from './Files'
 
-function Order({ o }) {
-  const { me, d, show, act } = useApp(),
+// A historical entry is an internal note, separate from gateway settlement.
+function ReferenceForm() {
+  const { d, act } = useApp()
+  return (
+    <div className="roomy">
+      <Title tag="Finance" title="Record an external reference">
+        For historical reconciliation only. This private entry cannot collect funds, issue a receipt or
+        change a subscription.
+      </Title>
+      <Form onSubmit={(p) => act('reference', p)}>
+        <Field
+          label="Customer"
+          name="uid"
+          options={[
+            ['', 'Choose customer'],
+            ...d.people.filter((u) => u.role === 'customer').map((u) => [u.id, u.name + ' · ' + u.id]),
+          ]}
+          required
+        />
+        <Field label="Plan" name="plan" options={d.plans.map((p) => [p.id, p.name])} required />
+        <div className="formGrid">
+          <Field label="Existing reference" name="reference" maxLength={80} minLength={3} required />
+          <Field
+            label="Method"
+            name="mode"
+            options={['UPI', 'NEFT', 'Bank transfer', 'Other']}
+            required
+          />
+          <Field
+            label="Recorded amount (INR)"
+            name="amount"
+            type="number"
+            step=".01"
+            min=".01"
+            max="99999999"
+            required
+          />
+          <Field label="Payment date" name="date" type="date" max={day()} required />
+          <Field label="Term start" name="start" type="date" required />
+          <Field label="Duration" name="months" options={Object.entries(periods)} required />
+        </div>
+        <Tick name="agree" required>
+          I checked this reference against an existing record. I have included no card or bank account
+          numbers.
+        </Tick>
+        <Submit>Record reference</Submit>
+      </Form>
+    </div>
+  )
+}
+
+function Order({ id }) {
+  const { me, d, show, act, busy, problem } = useApp(),
     client = me.role === 'customer'
-  const s = d.subs.find((s) => s.order === o.id),
-    amt = o.test ? o.amount : refundAmount(d, o)
+  const o = d.payments.find((o) => o.id === id)
+  if (!o) return <Empty>Order unavailable.</Empty>
+  if (o.internal)
+    return (
+      <div className="stack">
+        <Title tag={o.id + ' · Finance'} title={o.label}>
+          Internal reference only · No plan activation
+        </Title>
+        <Detail
+          pairs={[
+            ['Customer', o.customer + ' · ' + o.uid],
+            ['Recorded amount', money(o.amount)],
+            ['Method', o.mode],
+            ['Reference', o.externalRef],
+            ['Payment date', date(o.at)],
+            ['Term', date(o.start) + ' – ' + date(o.end)],
+            ['Entered by', o.recordedBy],
+            ['Entered on', date(o.recordedAt, true)],
+          ]}
+        />
+      </div>
+    )
+  const s = d.subs.find((x) => x.order === o.id)
+  const gateway = o.gateway === 'razorpay_test'
   return (
     <div className="stack">
       <Title tag={o.id + ' · ' + o.status} title={o.label}>
         {o.customer} · {periods[o.months]}
       </Title>
+      {o.test && <p className="sandboxNote">Preview record · No funds collected.</p>}
       <Detail
         pairs={[
           ['Fee', money(o.base)],
           ['Illustrative GST', money(tax(o.base))],
           ['Total', money(o.amount)],
-          ['Mode', o.mode],
-          ['Reference', o.ref],
+          ['Method', gateway ? o.mode.replace(/ test$/i, '') : 'Archived'],
+          ['Order reference', gateway ? o.ref || '—' : '—'],
+          ['Payment reference', o.providerPayment || '—'],
           ['Recorded', date(o.at, true)],
           ['Terms', 'v' + o.consent.terms + ' · ' + date(o.consent.at, true)],
           ['Receipt', o.invoice || '—'],
           ...(s ? [['Validity', date(s.start) + ' – ' + date(s.end)]] : []),
+          ...(o.refundId ? [['Refund reference', o.refundId]] : []),
           ...(o.refund != null ? [['Refund', money(o.refund)]] : []),
         ]}
       />
       {o.invoice && (
-        <button className="btn" onClick={() => invoice(o, s, d.config)}>
+        <button
+          className="btn"
+          onClick={() =>
+            invoice(o, s, d.config).catch(() => problem('Unable to create receipt. Please try again.'))
+          }
+        >
           <Download />
-          Download test receipt
+          Download receipt
         </button>
       )}
-      {o.status === 'Pending' &&
-        o.gateway === 'mock' &&
-        [true, false].map((paid) => (
-          <button
-            key={String(paid)}
-            className={'btn ' + (!paid ? 'secondary' : '')}
-            onClick={() => act('resolve', { id: o.id, paid })}
-          >
-            {paid ? 'Confirm delayed success' : 'Confirm delayed failure'}
-          </button>
-        ))}
-      {client && ['Failed', 'Cancelled'].includes(o.status) && me.selection && (
-        <Link href="/onboarding" className="btn">
-          Resume checkout
+      {gateway && client && !o.invoice && (
+        <Link className="btn" href={'/onboarding?order=' + o.id}>
+          View checkout
         </Link>
       )}
-      {(s || o.test) &&
-        ['Paid', 'Refund requested'].includes(o.status) &&
-        (!client || (o.status === 'Paid' && (o.test || s?.status === 'Active'))) && (
+      {gateway &&
+        o.ref &&
+        d.paymentMode === 'razorpay_test' &&
+        (!o.invoice || o.status === 'Refund pending') && (
           <button
             className="btn secondary"
+            disabled={busy}
+            onClick={() => act('checkOrder', { id }, { keep: true })}
+          >
+            Check status
+          </button>
+        )}
+      {gateway &&
+        o.invoice &&
+        (client
+          ? o.status === 'Paid'
+          : ['Paid', 'Refund requested', 'Refund failed'].includes(o.status) &&
+            d.paymentMode === 'razorpay_test') && (
+          <button
+            className="btn secondary"
+            disabled={busy}
             onClick={() =>
               show(
                 <Confirm
-                  title={client ? 'Request cancellation?' : 'Confirm simulated refund?'}
+                  title={client ? 'Request a refund?' : 'Submit a full refund?'}
                   text={
-                    'Estimated unused value · ' +
-                    money(amt) +
-                    '. ' +
+                    o.id +
+                    ' · ' +
+                    money(o.amount) +
+                    ' · ' +
                     (client
-                      ? 'Finance can review this simulated request.'
-                      : 'No money moves. This only updates the test record.')
+                      ? 'The desk will review this request.'
+                      : 'Razorpay will process a sandbox refund. This preview term will close on confirmation.')
                   }
-                  accept={client ? 'Send request' : 'Refund and cancel'}
-                  onYes={() => act(client ? 'cancel' : 'refund', { id: o.id, agree: true })}
+                  accept={client ? 'Send request' : 'Confirm refund'}
+                  onYes={() => act(client ? 'cancel' : 'refund', { id, agree: true })}
                 />,
               )
             }
           >
-            {client ? 'Request cancellation' : 'Refund payment'}
+            {client ? 'Request refund' : 'Refund via Razorpay'}
           </button>
         )}
     </div>
-  )
-}
-function Manual() {
-  const { d, act } = useApp()
-  const options = d.people.filter(
-    (u) =>
-      u.role === 'customer' &&
-      u.active &&
-      !u.hold &&
-      u.selection?.consent &&
-      u.selection.consent.terms === d.config.terms &&
-      !d.payments.some((o) => o.uid === u.id && o.status === 'Pending'),
-  )
-  const [id, set] = useState(options[0]?.id)
-  const u = options.find((x) => x.id === id),
-    s = u?.selection
-  return (
-    <>
-      <Title tag="Finance" title="Test an offline payment">
-        Test the finance workflow using an acknowledged quote. No real credits or subscriptions are
-        recorded.
-      </Title>
-      {!s ? (
-        <Empty>
-          No eligible applications. In a subscriber session, accept the terms and choose My desk.
-        </Empty>
-      ) : (
-        <Form onSubmit={(p) => act('manual', { ...p, id, request: crypto.randomUUID(), key: s.key })}>
-          <Field
-            label="Subscriber"
-            value={id}
-            onChange={(e) => set(e.target.value)}
-            options={options.map((u) => [u.id, u.name + ' · ' + u.id])}
-          />
-          <p>
-            {service(d, s.plan)} · {s.months} month(s) · {money(total(s.base))}
-          </p>
-          <Field
-            label="Amount received · INR"
-            type="number"
-            name="amount"
-            min=".01"
-            step=".01"
-            key={id}
-            defaultValue={total(s.base)}
-            required
-          />
-          <Field label="Mode" name="mode" options={['NEFT', 'UPI', 'Bank transfer', 'Other']} />
-          <Field label="Client reference" name="ref" required />
-          <Tick name="verified" required>
-            I verified the simulated credit.
-          </Tick>
-          <Submit>Record test credit</Submit>
-        </Form>
-      )}
-    </>
   )
 }
 export function Payments() {
@@ -145,7 +176,7 @@ export function Payments() {
     staff = me.role !== 'customer'
   return (
     <Table
-      title={staff ? 'Test payment records' : 'Test orders & receipts'}
+      title={staff ? 'Payments & refunds' : 'Orders & receipts'}
       rows={d.payments}
       cols={[
         col('Order', 'id'),
@@ -153,19 +184,33 @@ export function Payments() {
         col('Amount (INR)', 'amount', (x, v) => money(v)),
         ...(staff ? [col('Subscriber', 'customer', null, true)] : []),
         col('Service', 'label', null, true),
-        col('Mode', 'mode', null, true),
+        col(
+          'Method',
+          (o) =>
+            o.internal
+              ? o.mode
+              : o.gateway === 'razorpay_test'
+                ? o.mode.replace(/ test$/i, '')
+                : 'Archived',
+          null,
+          true,
+        ),
         when(),
-        col('Invoice', 'invoice'),
-        col('Reference', 'ref'),
+        col('Receipt', 'invoice'),
+        col(
+          'Reference',
+          (o) => o.externalRef || o.providerPayment || (o.gateway === 'razorpay_test' ? o.ref : '—'),
+        ),
         col('Refund (INR)', 'refund'),
-        col('Access ends', (o) => date(d.subs.find((s) => s.order === o.id)?.end)),
+        col('Term ends', (o) => date(o.end || d.subs.find((s) => s.order === o.id)?.end)),
       ]}
-      action={(o) => button(o.invoice ? 'Invoice' : 'Review', () => show(<Order o={o} />))}
+      action={(o) => button(o.invoice ? 'Receipt' : 'Review', () => show(<Order id={o.id} />))}
     >
+      <span className="fine">Preview and reference records are excluded from collections.</span>
       {staff && (
-        <button className="btn small" onClick={() => show(<Manual />)}>
+        <button className="btn small" onClick={() => show(<ReferenceForm />)}>
           <Plus />
-          Test payment
+          Record reference
         </button>
       )}
     </Table>
@@ -176,7 +221,7 @@ export function Subscriptions() {
   return (
     <div className="stack">
       <div className="spread">
-        <p>Renewals start after the last paid term of the same plan. There is no automatic billing.</p>
+        <p>Each renewal starts after the last term of the same plan. No automatic billing.</p>
         <Link className="btn small" href="/pricing">
           Browse plans
         </Link>
@@ -184,48 +229,37 @@ export function Subscriptions() {
       {!d.subs.length && <Empty>No subscriptions yet.</Empty>}
       {me.selection && (
         <Link href="/onboarding" className="btn secondary">
-          Resume application
+          Resume checkout
         </Link>
       )}
       {d.subs.map((s) => {
-        const item = d.plans.find((p) => p.id === s.plan),
-          o = d.payments.find((x) => x.id === s.order)
+        const item = d.plans.find((p) => p.id === s.plan && p.active)
+        const o = d.payments.find((x) => x.id === s.order)
         const months = item?.prices[o?.months]
           ? o.months
           : +Object.keys(periods).find((m) => item?.prices[m])
         return (
           <article key={s.id} className="card spread">
             <div>
-              <Badge>
-                {o.test || s?.status === 'Active'
-                  ? s.start > day()
-                    ? 'Scheduled'
-                    : me.hold || me.kyc !== 'Approved'
-                      ? 'Suspended'
-                      : 'Active'
-                  : s.status}
-              </Badge>
+              <Badge>{s.status === 'Active' && s.start > day() ? 'Scheduled' : s.status}</Badge>
               <h2>{s.label}</h2>
               <p>
                 {date(s.start)} – {date(s.end)}
               </p>
-              <small>
-                {s.id} · {o?.status}
-              </small>
+              {s.test && <small>Preview · No live calls</small>}
             </div>
             <div className="actions">
               {o && (
-                <button className="btn small secondary" onClick={() => show(<Order o={o} />)}>
-                  Invoice
+                <button className="btn small secondary" onClick={() => show(<Order id={o.id} />)}>
+                  View receipt
                 </button>
               )}
-              {item?.active && months > 0 && (
+              {!!months && !me.hold && !d.config.pause && d.paymentMode === 'razorpay_test' && (
                 <button
                   className="btn small"
                   onClick={() => show(<Checkout plan={item} months={months} />)}
-                  disabled={d.config.pause || !!me.hold}
                 >
-                  Renew
+                  Renew plan
                 </button>
               )}
             </div>

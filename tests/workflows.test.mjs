@@ -15,8 +15,6 @@ import {
 } from '../lib/server/payments.mjs'
 import { validateSheet, parseSheet } from '../lib/prices.mjs'
 import { safeEndpoint } from '../lib/server/notifications.mjs'
-import { requireSecondFactor, totp } from '../lib/server/security.mjs'
-import { Secret } from 'otpauth'
 function fixture() {
   const s = initialData(
     {
@@ -86,13 +84,6 @@ test('guest privacy and staff credentials are never sent to the client', () => {
     assert(!JSON.stringify(snapshot(s, token)).includes('PRIVATE'))
   assert.equal(snapshot(s, '').me, null)
 })
-test('two-factor tokens work once', () => {
-  process.env.ADMIN_TOTP_SECRET = new Secret({ size: 20 }).base32
-  const u = fixture().people[0],
-    code = totp(u.email).generate()
-  requireSecondFactor(u, code)
-  assert.throws(() => requireSecondFactor(u, code))
-})
 test('unapproved templates cannot enable real SMS and disabled users are suppressed', () => {
   const s = fixture(),
     u = s.people[0]
@@ -155,6 +146,10 @@ function configure() {
 const testOrder = () => ({
   ref: 'order_test',
   id: 'ORD-111',
+  plan: 'cash',
+  months: 1,
+  quote: 'a',
+  customer: 'Subscriber',
   uid: 'customer',
   base: 100,
   amount: 118,
@@ -216,6 +211,117 @@ test('raw webhook body verification, duplicate and late events cannot double cre
   assert(!settle(s, p))
   assert(!settle(s, { ...p, status: 'failed' }))
   assert.equal(s.payments[0].status, 'Paid')
-  assert.equal(s.subs.length, 0)
+  assert.equal(s.subs.length, 1)
+  assert(!eligible(s.subs[0]))
   assert.equal(snapshot(s, 'owner').metrics.collections, 0)
+})
+test('a failed payment and a late capture have distinct effects. A renewal follows the first term', () => {
+  configure()
+  const s = fixture(),
+    o = testOrder()
+  s.payments.push(o)
+  assert(settle(s, { ...example, status: 'failed', captured: false }))
+  assert.equal(o.status, 'Failed')
+  assert.equal(s.subs.length, 0)
+  assert(!o.invoice)
+  assert(settle(s, example))
+  const first = s.subs[0]
+  const renewal = { ...testOrder(), id: 'ORD-112', ref: 'order_renew' }
+  s.payments.push(renewal)
+  assert(settle(s, { ...example, order_id: renewal.ref, id: 'pay_renew' }))
+  const second = s.subs[0]
+  assert.equal(second.start, day(Date.parse(first.end + 'T00:00Z') + 86400000))
+  assert.equal(second.end, addTerm(second.start, 1))
+  assert(!eligible(first) && !eligible(second))
+  assert.equal(snapshot(s, 'owner').metrics.collections, 0)
+})
+test('refund amount, retry, duplicate and out-of-order events preserve the correct preview', () => {
+  const s = fixture(),
+    o = testOrder()
+  s.payments.push(o)
+  settle(s, example)
+  const refund = {
+    payment_id: example.id,
+    id: 'rfnd_first',
+    currency: 'INR',
+    amount: example.amount,
+    status: 'pending',
+  }
+  assert.throws(() => settle(s, { refund: { ...refund, amount: 1 } }))
+  assert(settle(s, { refund }))
+  assert(!settle(s, { refund }))
+  assert(settle(s, { refund: { ...refund, status: 'failed' } }))
+  assert(!settle(s, { refund }))
+  assert.equal(s.subs[0].status, 'Active')
+  assert(settle(s, { refund: { ...refund, id: 'rfnd_second', status: 'processed' } }))
+  assert.equal(s.subs[0].status, 'Cancelled')
+  assert(!settle(s, example))
+  assert.equal(o.status, 'Refunded')
+})
+test('follow-up and expiry reminders are deduplicated. Opt-outs and renewed subscriptions stay quiet', async () => {
+  const s = fixture()
+  s.leads = [
+    { id: 'follow', due: offset(-1) + 'T11:00', status: 'Interested', assignee: 'caller' },
+    { id: 'no', due: offset(-1) + 'T11:00', status: 'Opted out' },
+  ]
+  const term = { ...testOrder(), status: 'Active', start: offset(-20), end: offset(3) }
+  s.subs = [
+    term,
+    { ...term, id: 'new', plan: 'pro' },
+    { ...term, id: 'next', plan: 'pro', start: offset(4), end: offset(60) },
+  ]
+  await apply(s, 'owner', 'run')
+  const n = s.messages.length
+  assert.equal(s.messages.filter((x) => x.channel === 'Inbox').length, 2)
+  await apply(s, 'owner', 'run')
+  assert.equal(s.messages.length, n)
+})
+test('payments stay unavailable for the retired mode, missing credentials and held customers', async () => {
+  configure()
+  process.env.PAYMENT_MODE = 'mock'
+  assert.equal(mode(), 'off')
+  process.env.PAYMENT_MODE = 'razorpay_test'
+  delete process.env.RAZORPAY_KEY_SECRET
+  assert.equal(mode(), 'off')
+  configure()
+  const s = fixture()
+  await apply(s, 'customer', 'select', { plan: 'cash', months: 1 })
+  const u = s.people.find((x) => x.role === 'customer')
+  await apply(s, 'customer', 'consent', { key: u.selection.key, terms: s.config.terms, agree: true })
+  u.hold = true
+  await assert.rejects(apply(s, 'customer', 'pay', { key: u.selection.key, request: 'once' }))
+  assert.equal(s.payments.length, 0)
+})
+test('a lost checkout callback can be reconciled from the order payments API', async (t) => {
+  configure()
+  const o = testOrder(),
+    s = fixture()
+  s.payments.push(o)
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.razorpay.com/v1/orders/order_test/payments')
+    assert.equal(options.method, 'GET')
+    return Response.json({
+      items: [{ ...example, id: 'pay_old', status: 'failed', captured: false }, example],
+    })
+  })
+  const { orderDetails } = await import('../lib/server/payments.mjs')
+  const ctx = { entity: await orderDetails(o) }
+  await apply(s, 'customer', 'checkOrder', { id: o.id }, ctx)
+  assert.equal(o.status, 'Paid')
+  assert.equal(s.subs.length, 1)
+  const v = s.rev
+  await apply(s, 'customer', 'checkOrder', { id: o.id }, ctx)
+  assert.equal(s.rev, v)
+})
+test('webhooks do not require the browser checkout secret and reject a wrong webhook secret', () => {
+  configure()
+  const raw = Buffer.from(
+    JSON.stringify({ event: 'order.paid', payload: { payment: { entity: example } } }),
+  )
+  delete process.env.RAZORPAY_WEBHOOK_SECRET
+  assert.throws(() => webhook(raw, sign(raw, process.env.RAZORPAY_KEY_SECRET)))
+  configure()
+  const sig = sign(raw, process.env.RAZORPAY_WEBHOOK_SECRET)
+  process.env.PAYMENT_MODE = 'off'
+  assert.deepEqual(webhook(raw, sig), example)
 })

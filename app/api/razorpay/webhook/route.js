@@ -10,7 +10,7 @@ export async function POST(req) {
     if (!payment) return reply({ ok: true })
     await ready()
     const changed = await inTransaction(async (c) => {
-      const s = await loadState(c, '', true, '', ['payments', 'people', 'templates'])
+      const s = await loadState(c, '', true, '', ['payments', 'people', 'templates', 'subs', 'leads'])
       if (!settle(s, payment)) return false
       await save(c, s)
       return true

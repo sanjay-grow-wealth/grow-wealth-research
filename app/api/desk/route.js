@@ -1,5 +1,5 @@
 import { after } from 'next/server'
-import { apply, snapshot, userOf, tick } from '../../../lib/engine.mjs'
+import { apply, snapshot, userOf, tick, orderFor, finishOrder } from '../../../lib/engine.mjs'
 import {
   body,
   requestGuard,
@@ -12,7 +12,13 @@ import {
 import { inTransaction, loadState, ready, save } from '../../../lib/server/database.mjs'
 import { capabilities, deliver, device, email } from '../../../lib/server/notifications.mjs'
 import { check, origin } from '../../../lib/server/security.mjs'
-import { createRemote, paymentDetails, mode } from '../../../lib/server/payments.mjs'
+import {
+  createRemote,
+  paymentDetails,
+  orderDetails,
+  refundDetails,
+  mode,
+} from '../../../lib/server/payments.mjs'
 export const runtime = 'nodejs'
 async function read(sid) {
   return inTransaction(async (c) => {
@@ -49,9 +55,10 @@ export async function GET(req) {
     return failure(err)
   }
 }
+const commerce = ['payments', 'people', 'plans', 'subs', 'leads', 'templates']
 const subsets = {
   trackCase: ['complaints', 'people', 'templates'],
-  login: ['people'],
+  login: ['people', 'plans'],
   logout: ['people'],
   register: ['people', 'plans'],
   recover: ['people'],
@@ -76,12 +83,40 @@ const subsets = {
   import: ['people', 'leads'],
   addLead: ['people', 'leads'],
   reply: ['people', 'complaints', 'templates'],
-  pay: ['people', 'payments', 'plans', 'templates'],
-  manual: ['people', 'payments', 'plans', 'templates'],
-  resolve: ['people', 'payments', 'templates'],
-  verifyOrder: ['people', 'payments', 'templates'],
-  cancel: ['people', 'payments'],
-  refund: ['people', 'payments'],
+  reference: ['people', 'plans', 'payments'],
+  pay: commerce,
+  resumeOrder: commerce,
+  verifyOrder: commerce,
+  checkOrder: commerce,
+  cancel: commerce,
+  refund: commerce,
+}
+async function remoteStatus(sid, actor, a, p) {
+  const o = await inTransaction(async (c) => {
+    const s = await loadState(c, sid)
+    check(actor && userOf(s, sid)?.id === actor, 'Sign in again.', 401)
+    return orderFor(s, sid, a, p)
+  })
+  if (a === 'verifyOrder') return paymentDetails(o, p)
+  if (a === 'refund') return refundDetails(o, true)
+  if (o.status === 'Refund pending') return refundDetails(o, false)
+  if (o.invoice || !o.ref) return null
+  return orderDetails(o)
+}
+async function registerOrder(o) {
+  // Reserve under the DB lock, then release it while the external request is in flight.
+  let remote, problem
+  try {
+    remote = await createRemote(o)
+  } catch (e) {
+    problem = e
+  }
+  await inTransaction(async (c) => {
+    const s = await loadState(c, '', true, '', ['payments'])
+    finishOrder(s, o.id, remote)
+    await save(c, s)
+  })
+  if (problem) throw problem
 }
 export async function POST(req) {
   try {
@@ -106,7 +141,10 @@ export async function POST(req) {
     )
     await ready()
     await rate(req, action, input, sid)
-    const ctx = { smtp: capabilities().smtp, device, createRemote, paymentDetails }
+    const ctx = { smtp: capabilities().smtp, device }
+    if (['verifyOrder', 'refund', 'checkOrder', 'resumeOrder'].includes(action)) {
+      ctx.entity = await remoteStatus(sid, actor, action, input)
+    }
     const result = await inTransaction(async (c) => {
       const s = await loadState(
         c,
@@ -116,6 +154,7 @@ export async function POST(req) {
         Object.hasOwn(subsets, action) ? subsets[action] : null,
       )
       check(actor === (userOf(s, sid)?.id || ''), 'Session changed. Refresh and try again.', 409)
+      const before = s.rev
       tick(s)
       const out = await apply(s, sid, action, input, ctx)
       if (out.token !== sid) {
@@ -136,9 +175,10 @@ export async function POST(req) {
             ? input.id || ''
             : s.people.find((u) => u.email === input.email?.trim().toLowerCase())?.id || '',
         ])
-      await save(c, s)
+      if (before !== s.rev) await save(c, s)
       return { ...out, queue: s.messages.some((m) => m.status === 'Queued') }
     })
+    if (ctx.newOrder) await registerOrder(ctx.newOrder)
     if (ctx.mail)
       after(async () => {
         try {

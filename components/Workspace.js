@@ -39,7 +39,7 @@ import {
   sections,
   menuCustomer,
   money,
-  eligible,
+  currentTerm,
   offset,
 } from '../lib/catalog.mjs'
 import { Table, col, tag, when, button, person, service } from './Tables'
@@ -105,7 +105,10 @@ export default function Workspace({ area, view }) {
   }, [view, me?.id])
   const customer = area === 'customer',
     names = customer ? menuCustomer : sections
-  const keys = me?.role === 'customer' ? Object.keys(menuCustomer) : permission[me?.role] || []
+  const keys =
+    me?.role === 'customer'
+      ? Object.keys(menuCustomer)
+      : (permission[me?.role] || []).filter((k) => k !== 'kyc' || d.kycEnabled)
   const admin = me?.role !== 'customer'
   if (!ready)
     return (
@@ -245,7 +248,7 @@ export default function Workspace({ area, view }) {
           <View key={me.id + view} />
         </main>
         <div className="deskBottom spread">
-          <span>Paid access closed · Test transactions only</span>
+          <span>Preview plans · Live research closed</span>
           <Link href="/compliance">Investor protection</Link>
         </div>
       </div>
@@ -284,8 +287,8 @@ function Overview() {
     ['leads', d.leads.length, 'Total leads'],
     [
       'customers',
-      new Set(d.subs.filter((s) => eligible(s)).map((s) => s.uid)).size,
-      'Current subscribers',
+      new Set(d.subs.filter((s) => currentTerm(s)).map((s) => s.uid)).size,
+      'Current plan holders',
     ],
     [
       'calls',
@@ -294,7 +297,6 @@ function Overview() {
     ],
     ['payments', money(d.metrics?.collections), 'Net collections'],
     ['followups', d.leads.filter((x) => x.due && x.due.slice(0, 10) <= day()).length, 'Follow-ups due'],
-    ['kyc', d.people.filter((x) => x.kyc === 'Pending').length, 'Pending KYC'],
     ['messages', d.messages.filter((x) => x.status === 'Failed').length, 'Failed deliveries'],
     [
       'complaints',
@@ -338,7 +340,7 @@ function Overview() {
                       ],
                       [
                         'customers',
-                        d.subs.filter((s) => eligible(s) && s.end <= offset(7)).length,
+                        d.subs.filter((s) => currentTerm(s) && s.end <= offset(7)).length,
                         'Expiring soon',
                       ],
                       [
@@ -383,8 +385,10 @@ function Overview() {
 }
 function Subscriber() {
   const { d, me, show } = useApp(),
-    subs = d.subs.filter((s) => eligible(s)),
-    pending = d.payments.find((o) => o.status === 'Pending')
+    subs = d.subs.filter((s) => currentTerm(s)),
+    pending = d.payments.find(
+      (o) => o.gateway === 'razorpay_test' && ['Pending', 'Authorised', 'Creating'].includes(o.status),
+    )
   return (
     <>
       {(me.selection || pending) && (
@@ -394,7 +398,7 @@ function Subscriber() {
             <p>{me.email}</p>
           </div>
           <Link href="/onboarding" className="btn small">
-            Open test checkout
+            Open checkout
           </Link>
         </div>
       )}
@@ -403,8 +407,8 @@ function Subscriber() {
         list={[
           ['subscriptions', subs.length, 'Current plans'],
           ['calls', d.calls.filter((c) => ['Open', 'Partial'].includes(c.status)).length, 'Live calls'],
-          ['profile', me.kyc, 'KYC status'],
-          ['payments', d.payments.filter((o) => o.invoice).length, 'Invoices'],
+          ['profile', me.verified ? 'Verified' : 'Unverified', 'Email status'],
+          ['payments', d.payments.filter((o) => o.invoice).length, 'Receipts'],
         ]}
       />
       <section className="memberBand">
@@ -413,7 +417,7 @@ function Subscriber() {
           <h2>{subs[0]?.label || 'Explore programmes'}</h2>
           <p>
             {subs.length
-              ? 'Valid through ' + date(subs[0].end)
+              ? 'Preview through ' + date(subs[0].end)
               : 'Compare plans or ask the desk a question.'}
           </p>
         </div>
@@ -453,8 +457,7 @@ function Subscriber() {
         ))}
         {!d.calls.length && (
           <Empty>
-            New calls appear here once your selected programme is active and the research desk publishes
-            a call for it. Test payments never activate paid research.
+            Preview plans include the dashboard and receipts. Live calls are currently unavailable.
           </Empty>
         )}
       </section>
@@ -525,7 +528,6 @@ function Reports() {
     ['Delivery status', m.messages],
     ['Subscriptions', m.subscribers],
     ['Services in use', m.plans],
-    ['Identity checks', m.kyc],
     [
       'Caller assignments',
       Object.fromEntries(Object.entries(m.agents).map(([k, v]) => [person(d, k), v])),
@@ -716,18 +718,19 @@ function SettingsPanel() {
       <section className="card stack">
         <h2>Launch settings</h2>
         <p>
-          Investor KYC is closed. Paid access and live transactions are locked on the server. Test orders
-          stay out of collections.
+          Preview plans never count as revenue. Live payments, verification and paid research are
+          disabled.
         </p>
         <Form onSubmit={(p) => act('settings', p)}>
           <Tick name="pause" defaultChecked={d.config.pause}>
-            Pause checkout tests and internal publishing
+            Pause checkout and internal publishing
           </Tick>
           <Submit>Save controls</Submit>
         </Form>
         <h3>Service connections</h3>
         <p>Database · MySQL connected</p>
-        <p>Checkout · {d.paymentMode}</p>
+        <p>Checkout · {d.paymentMode === 'razorpay_test' ? 'Razorpay sandbox' : 'Off'}</p>
+        <p>Webhook secret · {d.webhookConfigured ? 'Configured' : 'Missing'}</p>
         <p>Email · {d.channels?.smtp ? 'Configured' : 'Needs SMTP settings'}</p>
         <p>Browser push · {d.channels?.push ? 'Configured' : 'Needs VAPID keys'}</p>
         <p>SMS · Disabled</p>

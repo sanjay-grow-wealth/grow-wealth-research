@@ -2,7 +2,7 @@ import { chromium } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { totp } from '../lib/server/security.mjs'
+import { createHmac } from 'node:crypto'
 import { sections, menuCustomer } from '../lib/catalog.mjs'
 const base = process.env.APP_URL
 assert.ok(
@@ -16,6 +16,62 @@ const browser = await chromium.launch({
 })
 const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 960 } })
 const page = await ctx.newPage()
+assert.equal(process.env.RAZORPAY_KEY_ID, 'rzp_test_LocalOnly')
+let opens = 0
+await page.exposeFunction('checkoutFixture', async (options) => {
+  assert.equal(options.key, 'rzp_test_LocalOnly')
+  assert.equal(options.currency, 'INR')
+  assert(options.amount > 100)
+  assert(options.prefill.email.endsWith('@example.test'))
+  if (++opens === 1) return null
+  const order = options.order_id,
+    id = 'pay_' + order.slice(6)
+  if (opens === 2) {
+    const body = JSON.stringify({
+      event: 'payment.failed',
+      payload: {
+        payment: {
+          entity: {
+            id,
+            order_id: order,
+            currency: 'INR',
+            amount: options.amount,
+            status: 'failed',
+            captured: false,
+          },
+        },
+      },
+    })
+    const signature = createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
+      .update(body)
+      .digest('hex')
+    assert.equal(
+      (
+        await fetch(base + '/api/razorpay/webhook', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-razorpay-signature': signature },
+          body,
+        })
+      ).status,
+      200,
+    )
+    return 'failed'
+  }
+  return {
+    razorpay_order_id: order,
+    razorpay_payment_id: id,
+    razorpay_signature: createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+      .update(order + '|' + id)
+      .digest('hex'),
+  }
+})
+await page.route('https://checkout.razorpay.com/v1/checkout.js', (route) =>
+  route.fulfill({
+    contentType: 'application/javascript',
+    body: 'window.Razorpay=class {constructor(opts){this.opts=opts} on(event,cb){this.failed=cb} close(){} async open(){const r=await window.checkoutFixture(JSON.parse(JSON.stringify(this.opts))); if(!r)this.opts.modal.ondismiss();else if(r==="failed")this.failed();else this.opts.handler(r)}}',
+  }),
+)
+
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
 const issues = []
 let checks = 0,
@@ -79,7 +135,11 @@ async function goto(url, admin = false) {
 const mark = String(Date.now())
 try {
   await goto('/')
-  await page.getByRole('dialog').waitFor()
+  await btn('Skip intro').waitFor()
+  await page.waitForTimeout(1450)
+  await shot('intro')
+  await btn('Skip intro').click()
+  await btn('I understand').waitFor()
   await scan('notice')
   await btn('I understand').click()
   await page.locator('.marketIntro').waitFor({ state: 'hidden' })
@@ -91,6 +151,11 @@ try {
   }
   await shot('home')
   await scan('home')
+  assert.equal(await page.locator('#faqs input').count(), 0)
+  await page.locator('.faqSpace').scrollIntoViewIfNeeded()
+  await page.locator('#faqs input').fill('renew')
+  await page.getByText('Can I renew or switch plans?').click()
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   await width(390)
   await shot('phone')
   await btn('Open menu').click()
@@ -133,10 +198,10 @@ try {
   console.log('Public routes checked', checks, JSON.stringify(issues).slice(0, 1600))
   await goto('/pricing')
   await width(375)
-  await btn('Pay Now · Test').click()
+  await btn('Pay Now').click()
   await shot('pay')
   await scan('plan popup')
-  await dlg.getByText('Try test checkout').click()
+  await dlg.getByText('Create account and continue').click()
   await page.waitForURL(/signup/)
   await dlg.waitFor({ state: 'hidden' })
   const fill = (name, v) =>
@@ -152,16 +217,27 @@ try {
   await btn('Create account').click()
   await page.waitForURL(/onboarding/)
   await page.locator('[name=agree]').check()
-  await btn('Continue to test payment').click()
-  await btn('Failure').click()
-  await btn('Try again').click()
-  await btn('Pending').click()
-  await btn('Simulate success').click()
-  await page.getByText('Test payment successful').waitFor()
-  await page.getByText('View test transactions').click()
-  await btn('Invoice').click()
+  await width(320)
+  await scan('checkout review')
+  await shot('review')
+  const payButton = page.getByRole('button', { name: /^Pay ₹/ })
+  await payButton.click()
+  await page.getByText('Checkout closed.', { exact: false }).waitFor()
+  await page.reload()
+  await btn('Resume payment').click()
+  await page.getByRole('heading', { name: 'Payment failed' }).waitFor()
+  await btn('Review and retry').click()
+  await page.locator('[name=agree]').check()
+  await payButton.click()
+  await page.getByText('Payment confirmed', { exact: true }).waitFor()
+  await scan('confirmation')
+  await shot('success')
+  await page.reload()
+  await page.getByText('Payment confirmed', { exact: true }).waitFor()
+  await page.getByText('View orders and receipts').click()
+  await btn('Receipt').click()
   const download = page.waitForEvent('download')
-  await btn('Download test receipt').click()
+  await btn('Download receipt').click()
   const receipt = await download
   assert.match(receipt.suggestedFilename(), /\.pdf$/i)
   const { PDFDocument, PDFName } = await import('pdf-lib')
@@ -171,8 +247,7 @@ try {
     const graphics = p.node.Resources().lookup(PDFName.of('XObject'))
     assert(graphics.keys().some((k) => k.toString().startsWith('/Image-')))
   }
-  if (process.env.GWR_SCREENSHOTS)
-    await receipt.saveAs(process.env.GWR_SCREENSHOTS + '/receipt.pdf')
+  if (process.env.GWR_SCREENSHOTS) await receipt.saveAs(process.env.GWR_SCREENSHOTS + '/receipt.pdf')
   await page.keyboard.press('Escape')
   for (const key in menuCustomer) {
     await goto('/customer/' + key, true)
@@ -183,11 +258,30 @@ try {
   await scan('customer')
   await btn('Sign out').click()
   await page.waitForURL(base + '/')
+  await goto('/pricing')
+  await btn('Pay Now').click()
+  await dlg.getByText('Sign in to continue').click()
+  await page.waitForURL(/login/)
+  await fill('email', 'customer' + mark + '@example.test')
+  await fill('password', 'CustomerDemo' + mark)
+  await page.locator('form [type=submit]').click()
+  await page.waitForURL(/onboarding/)
+  await page.locator('[name=agree]').check()
+  await payButton.click()
+  await page.getByRole('heading', { name: 'Payment confirmed' }).waitFor()
+  await goto('/customer/subscriptions', true)
+  await page.getByText('Scheduled', { exact: true }).waitFor()
+  await scan('renewal')
+  await btn('View receipt').click()
+  await btn('Request refund').click()
+  await btn('Send request').click()
+  await dlg.waitFor({ state: 'hidden' })
+  await btn('Sign out').click()
+  await page.waitForURL(base + '/')
   await goto('/login')
   await fill('email', process.env.ADMIN_EMAIL)
   await fill('password', process.env.GWR_TEST_PASSWORD)
-  await page.locator('summary').first().click()
-  await fill('otp', totp(process.env.ADMIN_EMAIL).generate({ timestamp: Date.now() + 30000 }))
+  assert.equal(await page.locator('input[name=otp]').count(), 0)
   await page.locator('form [type=submit]').click()
   await page.waitForURL(/admin/)
   await page.locator('.deskMain').waitFor()
@@ -201,11 +295,30 @@ try {
   await scan('admin dark')
   await btn('Use light mode').click()
   for (const key in sections) {
+    if (key === 'kyc') continue
     await goto('/admin/' + key, true)
     await width(320)
     await width(768)
     await width(1366)
     if (['settings', 'leads', 'plans', 'calls'].includes(key)) await scan('admin ' + key)
+    if (key === 'payments') {
+      await btn('Record reference').click()
+      await dlg.getByRole('heading', { name: 'Record an external reference' }).waitFor()
+      await width(320)
+      await scan('finance form')
+      await page.keyboard.press('Escape')
+      await btn('Receipt').click()
+      await btn('Refund via Razorpay').click()
+      await btn('Confirm refund').click()
+      await dlg.waitFor({ state: 'hidden' })
+      await btn('Receipt').click()
+      await btn('Check status').click()
+      await dlg
+        .getByText(/Refunded/)
+        .first()
+        .waitFor()
+      await page.keyboard.press('Escape')
+    }
     if (key === 'leads') {
       await btn('Assign leads').click()
       await dlg.getByText('Find leads').waitFor()
@@ -228,9 +341,24 @@ try {
       await dlg.waitFor({ state: 'hidden' })
     }
   }
+  await ctx.clearCookies()
+  await page.evaluate(() => sessionStorage.clear())
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await goto('/')
+  await btn('I understand').waitFor()
   assert.equal(await page.locator('.marketIntro').isVisible(), false)
+  await btn('I understand').click()
+  await page.evaluate(() => sessionStorage.clear())
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await goto('/')
+  await btn('Skip intro').waitFor()
+  const started = Date.now()
+  await btn('I understand').waitFor()
+  assert(Date.now() - started > 2050)
+  await btn('I understand').click()
+  await page.reload()
+  await page.locator('#main').waitFor()
+  assert.equal(await page.locator('.marketIntro').count(), 0)
   console.log(
     'Width checks',
     checks,

@@ -1,58 +1,39 @@
-# Grow Wealth Research
+# Grow Wealth Research 2.1
 
-**Release 2.0 · Enquiries, client support and CRM**
+**Start with [GODADDY.md](GODADDY.md)** to update the existing application. [CHANGES.md](CHANGES.md) lists every changed file and its dependencies. [OPERATIONS.md](OPERATIONS.md) covers permissions, pricing and ongoing tasks. [TESTS.md](TESTS.md) covers verification.
 
-Start with [GODADDY.md](GODADDY.md) for the existing GoDaddy domain. It covers hosting with GoDaddy and connecting to other providers. Use [HOSTINGER.md](HOSTINGER.md) only if the application runs there. [OPERATIONS.md](OPERATIONS.md) covers the team, pricing sheet, notifications, integration boundaries and go-live review. [TESTS.md](TESTS.md) records the checks and limitations.
+This project uses Next.js App Router, React, JavaScript, CSS, self-hosted fonts, Material UI and MySQL-compatible InnoDB storage. Keep the client logo and the existing domain. The supplied source contains no active credentials or customer database.
 
-This version uses the Next.js App Router, JavaScript, React, Material UI, CSS, self-hosted fonts and MySQL-compatible InnoDB storage. Use Node.js 22.18 or later in the 22.x line, or Node.js 24. The project has no external database subscription requirement. The package contains source and a dependency lockfile. It contains no active passwords, private keys, example users or customer records.
+## What happens when a customer buys a plan
 
-## What can be opened now
+1. At /pricing the visitor selects a programme and a one, three or six month term. Pay Now opens the quote. Visitors can also request a callback. Enquiries enter the CRM with follow-up permission.
+2. The visitor creates an account or signs in with an existing one. Registration creates a customer and an authenticated session immediately. The chosen plan follows the customer to /onboarding. A failed payment never requires a second account.
+3. The customer reviews the total and accepts the service terms. The server verifies availability, price, terms version and account state, reserves an order and requests a Razorpay order in INR paise. Checkout loads on demand. Card and UPI details belong in Razorpay's own window.
+4. The server verifies the returned signature, saved order reference, retrieved payment, currency, amount and capture. Signed webhooks can settle the same order independently. One confirmed capture produces a preview subscription, dates in Indian time, one branded PDF receipt reference and inbox updates. A matching consented lead gets an activity note. Customer registrations appear in Subscribers without a marketing opt-in.
+5. The customer can view the dashboard, download the receipt again, request a refund, renew, raise a complaint or update the profile. The same-plan renewal starts after the last active term. Closing checkout preserves the order. Failed payments allow another attempt. An authorisation awaits capture. No subscription starts from a browser success flag.
+6. Sanjay and finance staff can reconcile payment records, request full refunds via Razorpay and inspect their status. A processed refund cancels its corresponding preview term. Historical external references remain internal finance notes.
 
-- Public home, services, pricing, FAQ, risk notice, contact, privacy, terms, refunds, accessibility and Investor Charter pages. Price enquiries and callbacks are recorded in the CRM. A returning guest can use a case number and private tracking code to read and reply to their own support case.
-- Real sign-in, role permissions, email confirmation and recovery when SMTP is connected, a customer inbox and guest or signed-in complaint handling.
-- Sanjay Gupta's administration area with staff roles, leads, tele-caller assignments, follow-ups, programme pricing, website fields, monthly complaint data, templates, internal research, rationale history, exports, audit history and reports.
-- Dummy checkout, optionally connected to Razorpay Test Mode. Test receipts are labelled. Tests never collect money, activate a subscription, qualify a KYC record or contribute to revenue.
+**This release is for sandbox checkout and operational review.** The Razorpay window can display its own Test Mode labels. No real funds move. No KYC documents are requested, and no live research access, real SMS, automatic renewal, tax invoice or regulatory filing is enabled. Changing to live keys cannot bypass these limits. Public copy, registered details, pricing, privacy and accessibility still require appropriate review.
 
-**Paid enrolment is closed.** This version does not collect identity documents, place trades, send investment alerts, submit regulatory filings or provide an approved KYC process. The software does not confer SEBI registration or WCAG certification. Sanjay and the firm's compliance professional must review the actual business details and public copy before publication.
+## Local development
 
-## Local start
-
-In a fresh folder containing package.json use a private terminal.
+Use Node.js 22.18+ or 24 and an isolated MySQL 8.0.21+ or MariaDB 10.6+ database. On Windows, use npm.cmd if PowerShell blocks npm.ps1.
 
 ```sh
 npm ci
 npm run setup
 ```
 
-Use a dedicated test address and a local MySQL 8.0.21+ or MariaDB 10.6+ database for development. Store the generated password and authenticator QR securely. Edit the generated .env with the local database settings, then run the following.
+Run setup only for a fresh local database. Store the generated password privately. Fill in the local .env database fields, set APP_URL to http://127.0.0.1:3000 and use the Test Mode settings from GODADDY.md if exercising the gateway. Do not copy the local .env to Git, a public folder or a chat.
 
 ```sh
 npm run db:check
+npm test
 npm run dev
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Match APP_URL exactly, including scheme and port. Use a second browser profile for the customer. On Windows use npm.cmd in place of npm if PowerShell blocks npm.ps1. A production build can be tested locally using npm run build followed by npm start. Never reuse local test credentials for the public installation.
+Open [the local app](http://127.0.0.1:3000). Use npm run build and npm start to run the production bundle. The ordinary start command uses Razorpay itself when configured. The offline integration harness in tests is strictly opt-in on a disposable loopback instance.
 
-## Client logo
+## Branding and performance
 
-The unmodified supplied artwork is in branding/client-logo.webp. The light and dark web versions use a transparent background. The dark version brightens the wordmark and the small lettering. The browser tab, Apple home-screen icon, notification and test checkout use the chart symbol. The receipt and research PDFs embed the full logo.
-
-All display files are already included. Installing a browser is unnecessary on the host. To reproduce the web versions from the supplied design on a development machine, install Chromium with npx playwright install chromium and run node scripts/brand.mjs. If replacing the original with a different layout, review the symbol framing and lettering treatment in that script.
-
-## File map
-
-| Location | Responsibility |
-|---|---|
-| config/pricing.csv | Initial amounts in whole rupees and later deployment price changes |
-| .env.example | Environment variable template. npm run setup creates the private .env |
-| scripts/setup.mjs | Private owner credentials, authenticator enrolment, web push and scheduler secrets |
-| app/api/desk | Authenticated actions, public intake, access checks and private snapshots |
-| lib/server/database.mjs | MySQL setup, transactions, indexed rows and connection pooling |
-| lib/engine.mjs | Business rules, scoped data, audit, reports and test-only orders |
-| lib/server/payments.mjs | Test order creation, amount checks and Razorpay verification |
-| app/api/razorpay/webhook | Raw-body verification and idempotent event reconciliation |
-| lib/server/kyc.mjs | Closed provider boundary for the next phase |
-| lib/server/notifications.mjs | SMTP and opt-in browser push, delivery attempts and suppression |
-| public/sw.js | Generic mobile and desktop browser notifications |
-| components | Public site and role-specific workspaces |
-| tests | Unit, integration and Chromium checks |
+The supplied logo is in branding/client-logo.webp. The website uses day and night variants, an app icon and branded receipt artwork. The intro lasts about 2.9 seconds once per browser tab on the public homepage. Skip intro, Escape and reduced-motion preferences are supported. The risk notice follows the intro. The homepage keeps core content in HTML, defers off-screen rendering, fetches the interactive FAQ near the viewport and loads the dashboard, checkout and export code only when needed.

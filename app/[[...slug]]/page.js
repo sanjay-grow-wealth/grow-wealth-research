@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { sections, menuCustomer, publicRoutes } from '../../lib/catalog.mjs'
 import Site from '../../components/Site'
-import Workspace from '../../components/Workspace'
+import Workspace from '../../components/WorkspaceLoader'
 export async function generateMetadata({ params }) {
   const [a, b] = (await params).slug || []
   return {

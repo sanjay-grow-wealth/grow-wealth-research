@@ -1028,6 +1028,7 @@ dialog::backdrop {
   color: var(--muted);
 }
 .modalTitle h2,
+.card .modalTitle h1,
 .card .modalTitle h2 {
   font-size: 1.79rem;
   line-height: 1.16;
@@ -1785,76 +1786,196 @@ dialog::backdrop {
     width: 96%;
   }
 }
-.marketIntro {
+html:has(dialog.marketIntro[open]) {
+  overflow: hidden;
+}
+dialog.marketIntro {
   position: fixed;
   inset: 0;
+  display: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: 100%;
+  max-height: 100dvh;
+  background: radial-gradient(ellipse 72% 90% at 48% 45%, #152e60 0%, #0b1937 55%, #07122b);
+  color: #fff;
+  overflow: hidden;
+}
+dialog.marketIntro[open] {
   display: grid;
   place-items: center;
-  background: #0b1735;
-  pointer-events: none;
-  z-index: 1100;
-  animation: leaveIntro 0.82s ease forwards;
+  animation: leaveIntro 2.9s ease both;
+}
+dialog.marketIntro::backdrop {
+  background: transparent;
+  backdrop-filter: none;
 }
 .marketIntro > div {
-  width: min(74vw, 350px);
+  width: min(80vw, 460px);
   text-align: center;
-  color: #fff;
-  font: 700 clamp(1.13rem, 4.8vw, 1.7rem) var(--display);
-  letter-spacing: -0.04em;
 }
 .marketIntro .brandArt {
-  width: min(76%, 260px);
-  margin: 18px auto 0;
+  width: min(70%, 280px);
+  margin: clamp(12px, 5vh, 40px) auto 0;
+  animation: candle 0.85s 0.55s ease-out both;
 }
 .marketIntro svg {
   width: 100%;
+  max-height: 42vh;
   display: block;
-  margin-bottom: 14px;
+  overflow: visible;
 }
 .marketIntro .trace {
   stroke-dasharray: 1;
-  animation: chartLine 0.56s ease both;
+  animation: chartLine 1.95s 0.18s cubic-bezier(0.4, 0.19, 0.36, 1) both;
+}
+.marketIntro .wash {
+  animation: softIn 1.45s 0.52s ease both;
+}
+.marketIntro circle {
+  transform-origin: 370px 11px;
+  animation: finishPoint 0.56s 1.86s ease both;
 }
 .marketIntro g {
   transform-origin: center bottom;
-  animation: candle 0.24s ease both;
+  animation: candle 0.54s ease both;
+}
+.marketIntro button {
+  position: absolute;
+  right: clamp(14px, 4vw, 60px);
+  bottom: max(18px, env(safe-area-inset-bottom));
+  border: 1px solid #97a9d2;
+  color: #fff;
+  border-radius: 100px;
+  font-size: 0.94rem;
+  min-height: 46px;
+  padding: 8px 21px;
+  background: #0e234b;
+}
+.marketIntro button:focus-visible {
+  outline: 3px solid #ffbe73;
+  outline-offset: 4px;
 }
 @keyframes leaveIntro {
   0%,
-  72% {
+  84% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    visibility: hidden;
+  }
+}
+@keyframes softIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes chartLine {
-  0% {
+  from {
     stroke-dashoffset: 1;
   }
-  100% {
+  to {
     stroke-dashoffset: 0;
   }
 }
 @keyframes candle {
-  0% {
+  from {
     opacity: 0;
-    transform: translateY(15px);
+    transform: translateY(14px);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: none;
+    transform: translateY(0);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .marketIntro {
-    display: none;
+@keyframes finishPoint {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.45);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
-body:has(:focus-visible) .marketIntro {
-  visibility: hidden !important;
+.revealBlock {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
 }
+.faqSpace {
+  min-height: clamp(440px, 60vh, 600px);
+  contain-intrinsic-size: auto 620px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .revealBlock.ready:not(:focus-within) > section {
+    animation: arrive 0.58s cubic-bezier(0.21, 0.71, 0.29, 1) both;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0.38;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+@media print {
+  .revealBlock {
+    content-visibility: visible;
+  }
+  .marketIntro[open] {
+    display: none !important;
+  }
+}
+.sandboxNote {
+  padding: 12px 16px;
+  color: var(--ink);
+  background: var(--pale);
+  border-radius: 12px;
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+.checkoutCard {
+  max-width: 560px;
+  overflow-wrap: anywhere;
+}
+.checkoutCard .btn,
+.checkoutPanel .btn {
+  justify-content: center;
+}
+.checkoutCard .confirmedMark {
+  height: 52px;
+  width: 52px;
+  padding: 10px;
+  color: var(--good);
+  background: var(--goodBg);
+  border-radius: 100%;
+  margin-bottom: 14px;
+}
+.checkoutPanel details[open] form {
+  margin-top: 14px;
+}
+.checkoutPanel .btn,
+.checkoutCard .btn {
+  white-space: normal;
+}
+.checkoutPanel .summaryBox,
+.checkoutCard .summaryBox {
+  min-width: 0;
+}
+
 .alert a,
 .article a,
 .legalGrid article a,
@@ -1966,4 +2087,68 @@ body:has(.wa) :is(a, button, input, textarea, select, summary) {
 }
 .stack .tabs {
   max-width: 100%;
+}
+
+.checkoutCard .modalTitle h1,
+.authCard .modalTitle h1 {
+  margin-right: 0;
+}
+.checkoutCard > form.stack {
+  margin-top: 0;
+}
+.checkoutCard .termDates {
+  gap: 4px;
+}
+.checkoutCard .termDates p {
+  margin: 0;
+}
+.checkoutCard .over {
+  padding-right: 0;
+}
+.checkoutCard #checkout-result:focus {
+  outline: none;
+}
+.checkoutCard .summaryBox > .spread:first-child b {
+  flex: 1;
+}
+.revealBlock:has(.cta) {
+  contain-intrinsic-size: auto 220px;
+}
+@media (max-width: 650px) {
+  .auth.section:has(.checkoutCard) {
+    padding-block: 22px;
+  }
+  .checkoutCard,
+  .checkoutCard form.stack {
+    gap: 14px;
+  }
+  .checkoutCard .summaryBox {
+    gap: 9px;
+    padding: 13px;
+  }
+  .checkoutCard .modalTitle p,
+  .checkoutCard .sandboxNote,
+  .checkoutCard form > p {
+    font-size: 0.905rem;
+    margin: 0;
+    line-height: 1.5;
+  }
+  .checkoutCard .modalTitle h1 {
+    font-size: 1.5rem;
+  }
+  .checkoutCard .sandboxNote {
+    padding: 10px 12px;
+  }
+  .checkoutCard .confirmedMark {
+    height: 40px;
+    width: 40px;
+    padding: 7px;
+    margin-bottom: 8px;
+  }
+  .checkoutCard .tick {
+    padding-block: 2px;
+  }
+  .checkoutCard .summaryBox .spread {
+    gap: 7px;
+  }
 }

@@ -107,7 +107,11 @@ export async function pdf(name, title, sections) {
     }
     y = 32
     line(
-      day() + '    |    INTERNAL COPY    |    Access controlled    |    Page ' + doc.getPageCount(),
+      day() +
+        (title.startsWith('Preview receipt')
+          ? '    |    SANDBOX RECEIPT    |    Page '
+          : '    |    INTERNAL COPY    |    Access controlled    |    Page ') +
+        doc.getPageCount(),
       9,
     )
     y = 715
@@ -135,7 +139,7 @@ export async function pdf(name, title, sections) {
   download(new Blob([await doc.save()], { type: 'application/pdf' }), name + '.pdf')
 }
 export function invoice(o, s, config) {
-  return pdf(o.invoice, 'TEST ONLY   /   ' + o.invoice, [
+  return pdf(o.invoice, 'Preview receipt   /   ' + o.invoice, [
     [
       'Issued by ' + brand + ' / ' + config.proprietor,
       config.address,
@@ -143,24 +147,30 @@ export function invoice(o, s, config) {
       config.registration,
     ],
     [
-      'Billed to ' + o.customer,
+      'Prepared for ' + o.customer,
       'Account ' + o.uid + '   /   ' + date(o.paidAt, true) + ' IST',
-      'Order ' + o.id + '   /   ' + o.mode + '   /   ' + o.ref,
+      'Order ' +
+        o.id +
+        '   /   ' +
+        (o.gateway === 'razorpay_test' ? o.mode.replace(/ test$/i, '') : 'Archived') +
+        '   /   ' +
+        (o.gateway === 'razorpay_test' ? o.ref : '—'),
+      'Payment reference ' + (o.providerPayment || '—'),
     ],
     [
       o.label,
       o.months +
         '-month term   /   ' +
-        (s?.start && s?.end ? date(s.start) + ' to ' + date(s.end) : 'Test only. No subscription activated.'),
-      'Test acknowledgement v' + o.consent.terms + ' accepted ' + date(o.consent.at, true) + ' IST',
+        (s?.start && s?.end ? date(s.start) + ' to ' + date(s.end) : 'Archived order.'),
+      'Terms v' + o.consent.terms + ' accepted ' + date(o.consent.at, true) + ' IST',
     ],
     [
       'Research fee     ' + money(o.base),
       'Illustrative GST (18%)    ' + money(tax(o.base)),
-      'Test total    ' + money(o.amount),
+      'Preview total    ' + money(o.amount),
       'Status    ' + o.status + (o.refund != null ? '    /    Refund ' + money(o.refund) : ''),
     ],
-    ['No funds were collected. This document is not a tax invoice.', disclaimer],
+    ['Sandbox receipt. No funds collected. No tax credit or entitlement to live research.', disclaimer],
   ])
 }
 export function researchPDF(calls, plans) {

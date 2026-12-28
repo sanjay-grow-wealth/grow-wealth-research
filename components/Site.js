@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
-import { useState, useEffect } from 'react'
+import dynamic from 'next/dynamic'
+import { useState, useEffect, useRef } from 'react'
 import {
   ArrowUpRight,
   ArrowRight,
@@ -13,11 +14,9 @@ import {
   Blocks,
   FileText,
   ShieldCheck,
-  Search,
   Phone,
   Mail,
   Check,
-  ChevronDown,
   NotebookPen,
   MessagesSquare,
   Activity,
@@ -36,8 +35,13 @@ import {
   useContact,
   CaseForm,
 } from './Shared'
-import { Plans, Auth, Onboarding } from './Subscribe'
-import { Compliance, Policy, docs } from './Policies'
+import { docs } from '../lib/catalog.mjs'
+const Plans = dynamic(() => import('./Subscribe').then((m) => m.Plans))
+const Auth = dynamic(() => import('./Subscribe').then((m) => m.Auth))
+const Onboarding = dynamic(() => import('./Subscribe').then((m) => m.Onboarding))
+const Compliance = dynamic(() => import('./Policies').then((m) => m.Compliance))
+const Policy = dynamic(() => import('./Policies').then((m) => m.Policy))
+const FAQ = dynamic(() => import('./FAQ'))
 import { disclaimer, whatsapp } from '../lib/catalog.mjs'
 const links = [
   ['/', 'Home'],
@@ -55,7 +59,6 @@ export default function Site({ page }) {
   const auth = ['login', 'signup', 'onboarding'].includes(page)
   return (
     <>
-      {!page && <MarketIntro />}
       <header
         className="mast"
         onKeyDown={(e) => {
@@ -69,7 +72,13 @@ export default function Site({ page }) {
           <div className="wrap spread">
             <span>
               <span className="simDot" />
-              Enquiries open <span className="utilOptional">· Paid access on hold</span>
+              Enquiries open{' '}
+              <span className="utilOptional">
+                ·{' '}
+                {d.paymentMode === 'razorpay_test' && !c.pause
+                  ? 'Preview plans available'
+                  : 'Contact the research desk'}
+              </span>
             </span>
             <div className="row">
               <Link className="utilOptional" href="/faqs">
@@ -167,7 +176,7 @@ export default function Site({ page }) {
         ) : page === 'onboarding' ? (
           <Onboarding />
         ) : auth ? (
-          <Auth signup={page === 'signup'} />
+          <Auth key={page} signup={page === 'signup'} />
         ) : (
           <Policy kind={page} />
         )}
@@ -185,6 +194,47 @@ export default function Site({ page }) {
     </>
   )
 }
+// Keep section headings and links in server HTML. Defer the FAQ bundle until it is needed.
+function Reveal({ children, defer = false }) {
+  const block = useRef(null)
+  const [state, set] = useState('initial')
+  useEffect(() => {
+    const node = block.current
+    if (!window.IntersectionObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      set('ready')
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          observer.disconnect()
+          set('ready')
+        }
+      },
+      { rootMargin: defer ? '300px 0px' : '0px 0px -5% 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [defer])
+  return (
+    <div
+      ref={block}
+      className={'revealBlock ' + state + (defer ? ' faqSpace' : '')}
+      onFocusCapture={() => set('ready')}
+    >
+      {state === 'ready' || !defer ? (
+        children
+      ) : (
+        <div className="wrap section">
+          <Link href="/faqs" className="textLink">
+            Read common questions <ArrowRight />
+          </Link>
+        </div>
+      )}
+    </div>
+  )
+}
+
 const tools = [
   ['Equity', ChartNoAxesCombined, 'Intraday and swing setups with price zones and exit updates.'],
   ['Futures', Layers3, 'Index and stock futures with contract-specific research.'],
@@ -240,74 +290,85 @@ function Home() {
           ))}
         </div>
       </section>
-      <section className="section wrap">
-        <div className="spread bottom heading">
-          <div>
-            <div className="eyebrow">Research services</div>
-            <h2>Find your market.</h2>
-          </div>
-          <Link className="textLink" href="/pricing">
-            Compare all plans <ArrowRight />
-          </Link>
-        </div>
-        <div className="serviceGrid">
-          {tools.map(([name, I, text], i) => (
-            <Link className="card service" key={name} href={'/pricing?segment=' + name}>
-              <div className="spread">
-                <span className={'tile tone' + i}>
-                  <I />
-                </span>
-                <ArrowUpRight />
-              </div>
-              <h3>{name}</h3>
-              <p>{text}</p>
-              <span className="textLink">
-                Explore {name.toLowerCase()} <ArrowRight size={16} />
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
-      <section className="band section">
-        <div className="wrap split">
-          <div>
-            <div className="eyebrow">How it works</div>
-            <h2>
-              From a plan to
-              <br />
-              your first call.
-            </h2>
-            <p>See how enrolment will work. Paid subscriptions are currently closed.</p>
-            <Link href="/signup" className="textLink">
-              Create an account <ArrowRight />
+      <Reveal>
+        <section className="section wrap">
+          <div className="spread bottom heading">
+            <div>
+              <div className="eyebrow">Research services</div>
+              <h2>Find your market.</h2>
+            </div>
+            <Link className="textLink" href="/pricing">
+              Compare all plans <ArrowRight />
             </Link>
           </div>
-          <div className="steps">
-            {[
-              ['Choose your plan', 'Pick a market and duration, then review the total fee.'],
-              [
-                'Verify your identity',
-                'When onboarding opens, complete KYC and review the service terms.',
-              ],
-              [
-                'Activate your subscription',
-                'After verification and consent, pay the agreed fee through an approved channel.',
-              ],
-              ['Follow the research', 'Read your calls, updates and supporting notes in My desk.'],
-            ].map(([n, s], i) => (
-              <div key={n}>
-                <span>0{i + 1}</span>
-                <div>
-                  <h3>{n}</h3>
-                  <p>{s}</p>
+          <div className="serviceGrid">
+            {tools.map(([name, I, text], i) => (
+              <Link className="card service" key={name} href={'/pricing?segment=' + name}>
+                <div className="spread">
+                  <span className={'tile tone' + i}>
+                    <I />
+                  </span>
+                  <ArrowUpRight />
                 </div>
-              </div>
+                <h3>{name}</h3>
+                <p>{text}</p>
+                <span className="textLink">
+                  Explore {name.toLowerCase()} <ArrowRight size={16} />
+                </span>
+              </Link>
             ))}
           </div>
-        </div>
-      </section>
-      <FAQ />
-      <ActionPanel />
+        </section>
+      </Reveal>
+      <Reveal>
+        <section className="band section">
+          <div className="wrap split">
+            <div>
+              <div className="eyebrow">How it works</div>
+              <h2>
+                From a plan to
+                <br />
+                your dashboard.
+              </h2>
+              <p>Follow a plan from selection to receipt. Live research is currently closed.</p>
+              <Link href="/signup" className="textLink">
+                Create an account <ArrowRight />
+              </Link>
+            </div>
+            <div className="steps">
+              {[
+                ['Choose your plan', 'Pick a market and duration, then review the total fee.'],
+                [
+                  'Sign in or create an account',
+                  'Use your email and password to keep your plan and payment history together.',
+                ],
+                [
+                  'Review the total',
+                  'Accept the terms and open Razorpay when checkout is available. Sandbox payments move no money.',
+                ],
+                [
+                  'Open your dashboard',
+                  'After confirmation, find your receipt, plan dates and support options in My desk.',
+                ],
+              ].map(([n, s], i) => (
+                <div key={n}>
+                  <span>0{i + 1}</span>
+                  <div>
+                    <h3>{n}</h3>
+                    <p>{s}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </Reveal>
+      <Reveal defer>
+        <FAQ />
+      </Reveal>
+      <Reveal>
+        <ActionPanel />
+      </Reveal>
     </>
   )
 }
@@ -488,85 +549,6 @@ function Illustration() {
       </div>
       <div className="chartCaption">Synthetic example only · No live market data</div>
     </div>
-  )
-}
-const faqs = [
-  [
-    'What is included in a research call?',
-    'An instrument, direction, entry condition, risk level, targets, validity and the analysis behind the idea. You decide whether to act using your own broker.',
-  ],
-  [
-    'How do I receive research updates?',
-    'Account updates appear in My desk. You can also enable browser notifications on a supported device. Paid research delivery is currently closed.',
-  ],
-  [
-    'Do you guarantee profits?',
-    'No. Market movements can cause losses. Subscription fees pay for research access and are independent of your results.',
-  ],
-  [
-    'How much capital do I need?',
-    'The subscription fee does not fund trades. Capital needs and risks vary with the instrument, contract and exposure. Review the risks independently.',
-  ],
-  [
-    'What happens when a stop-loss is reached?',
-    'An analyst updates the call. An update does not place or close an order with a broker. A stop level cannot guarantee the execution price.',
-  ],
-  [
-    'Can I renew or switch plans?',
-    'Paid enrolment and renewals are currently closed. You can ask the desk about a different plan at any time.',
-  ],
-  [
-    'How can I verify registration?',
-    'Check the legal name and number against the official SEBI intermediary register. Our current disclosures are on the Investor Charter page.',
-  ],
-  [
-    'Where can I raise a complaint?',
-    'Use Contact, choose Complaint and keep the case number. The Investor Charter provides escalation routes, including SCORES and SMART ODR.',
-  ],
-]
-function FAQ({ standalone = false }) {
-  const [q, set] = useState('')
-  const rows = faqs.filter((x) => x.join(' ').toLowerCase().includes(q.toLowerCase().trim()))
-  return (
-    <section className="wrap section split faq" id="faqs">
-      <div>
-        <div className="eyebrow">FAQs</div>
-        {standalone ? <h1>Common questions.</h1> : <h2>Common questions.</h2>}
-        <p>Need a little more detail?</p>
-        <Link href="/contact" className="textLink">
-          Contact the desk <ArrowRight />
-        </Link>
-      </div>
-      <div>
-        <label className="search">
-          <Search size={19} />
-          <input
-            type="search"
-            aria-label="Search questions"
-            placeholder="Search questions"
-            value={q}
-            onChange={(e) => set(e.target.value)}
-          />
-        </label>
-        {rows.map(([t, a]) => (
-          <details key={t}>
-            <summary>
-              {t}
-              <ChevronDown />
-            </summary>
-            <p>{a}</p>
-          </details>
-        ))}
-        {!rows.length && (
-          <p role="status">
-            No matching answers.{' '}
-            <button className="textLink" onClick={() => set('')}>
-              Clear search
-            </button>
-          </p>
-        )}
-      </div>
-    </section>
   )
 }
 export function ActionPanel() {
@@ -828,49 +810,6 @@ function Footer() {
         </div>
       </div>
     </footer>
-  )
-}
-
-function MarketIntro() {
-  return (
-    <div className="marketIntro" aria-hidden="true">
-      <div>
-        <svg viewBox="0 0 380 132" fill="none">
-          <defs>
-            <linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
-              <stop stopColor="#709cff" stopOpacity=".42" />
-              <stop offset="1" stopColor="#709cff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path stroke="#ffffff1f" strokeDasharray="3 6" d="M0 28H380M0 62H380M0 96H380" />
-          <path
-            fill="url(#wash)"
-            d="M7 102L44 90L71 98L120 58L148 72L185 43L215 65L250 46L276 58L316 26L336 37L370 11V132H7Z"
-          />
-          {[95, 85, 93, 79, 60, 73, 67, 45, 52, 64, 55, 40, 56, 39, 22, 36, 16].map((y, i) => (
-            <g
-              key={i}
-              stroke={i % 3 === 2 ? '#ff905e' : '#7da6ff'}
-              strokeLinecap="round"
-              style={{ animationDelay: i * 24 + 'ms' }}
-            >
-              <path d={'M' + (i * 21 + 18) + ' ' + (y - 13) + 'v32'} />
-              <path strokeWidth="7" d={'M' + (i * 21 + 18) + ' ' + (y - 5) + 'v15'} />
-            </g>
-          ))}
-          <path
-            className="trace"
-            pathLength="1"
-            stroke="#fff"
-            strokeWidth="3"
-            strokeLinejoin="round"
-            d="M7 102L44 90L71 98L120 58L148 72L185 43L215 65L250 46L276 58L316 26L336 37L370 11"
-          />
-          <circle cx="370" cy="11" r="5" fill="#ff905e" />
-        </svg>
-        <span className="brandArt" />
-      </div>
-    </div>
   )
 }
 

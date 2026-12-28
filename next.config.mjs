@@ -2,9 +2,20 @@ export default {
   devIndicators: false,
   poweredByHeader: false,
   reactStrictMode: true,
-  serverExternalPackages: ['mysql2', 'web-push', 'nodemailer', 'otpauth'],
+  serverExternalPackages: ['mysql2', 'web-push', 'nodemailer'],
   outputFileTracingIncludes: { '/*': ['./config/pricing.csv'] },
   experimental: { cpus: 2 },
+  async redirects() {
+    // Match only the public alias. Preserve the path and query (including any selected plan).
+    return [
+      {
+        source: '/:path*',
+        has: [{ type: 'host', value: 'www[.]growwealthresearch[.]com' }],
+        destination: 'https://growwealthresearch.com/:path*',
+        permanent: true,
+      },
+    ]
+  },
   async headers() {
     return [
       {

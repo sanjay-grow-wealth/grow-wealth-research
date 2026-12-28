@@ -1,21 +1,18 @@
 'use client'
 import Link from 'next/link'
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef } from 'react'
 
 import {
   ArrowRight,
   Check,
-  ShieldCheck,
+  Download,
   ArrowUpRight,
   LockKeyhole,
-  CreditCard,
-  Clock3,
-  XCircle,
   CircleCheck,
   ArrowLeft,
 } from 'lucide-react'
-import { useApp, Field, Form, Submit, Tick, Title, useContact, Badge } from './Shared'
-import { money, total, tax, periods, standardTerms } from '../lib/catalog.mjs'
+import { useApp, Field, Form, Submit, Tick, Title, useContact } from './Shared'
+import { money, total, tax, periods, date } from '../lib/catalog.mjs'
 export function Plans() {
   const { d, show } = useApp()
   const [filter, set] = useState('All'),
@@ -23,7 +20,7 @@ export function Plans() {
   const categories = ['All', ...new Set(d.plans.filter((x) => x.active).map((x) => x.category))]
   useEffect(() => {
     const k = new URLSearchParams(location.search).get('segment')
-    if (k) set(k)
+    if (k && categories.includes(k)) set(k)
   }, [])
   const plans = d.plans.filter((x) => x.active && (filter === 'All' || filter === x.category))
   return (
@@ -34,8 +31,10 @@ export function Plans() {
           Choose your <span className="em">research plan.</span>
         </h1>
         <p>
-          Fixed fees, defined access and no profit sharing. Paid enrolment is closed. Ask the desk about
-          a plan.
+          Fixed fees and no profit sharing.{' '}
+          {d.paymentMode === 'razorpay_test' && !d.config.pause
+            ? 'Explore checkout in the Razorpay sandbox. No money moves or live research access.'
+            : 'Contact the desk about your preferred plan.'}
         </p>
       </div>
       <div className="spread filterbar">
@@ -100,7 +99,7 @@ export function Plans() {
                 }
                 onClick={() => show(<Checkout plan={x} months={duration} />)}
               >
-                {d.paymentMode === 'off' || d.config.pause ? 'Enquire' : 'Pay Now · Test'} <ArrowRight />
+                {d.paymentMode === 'off' || d.config.pause ? 'Enquire' : 'Pay Now'} <ArrowRight />
               </button>
             ) : (
               <button
@@ -162,6 +161,7 @@ export function Checkout({ plan, months }) {
     fields = useContact()
   const [saved, set] = useState('')
   const customer = me?.role === 'customer'
+  const enabled = d.paymentMode === 'razorpay_test' && !d.config.pause
   const suffix = planQuery(plan.id, duration)
   if (saved)
     return (
@@ -177,7 +177,9 @@ export function Checkout({ plan, months }) {
   return (
     <div className="stack checkoutPanel">
       <Title tag="Research plans" title={plan.name}>
-        Paid enrolment is closed. Send us an enquiry.
+        {enabled
+          ? 'Razorpay sandbox · No charge or live research.'
+          : 'Send an enquiry to the research desk.'}
       </Title>
       <div className="tabs">
         {Object.keys(periods)
@@ -189,57 +191,59 @@ export function Checkout({ plan, months }) {
           ))}
       </div>
       <PriceSummary plan={plan} months={duration} />
-      {(!me || customer) && (
-        <Form
-          onSubmit={async (p) => {
-            const result = await act(
-              'enquiry',
-              {
-                ...p,
-                ...(customer ? { name: me.name, phone: me.phone, email: me.email } : {}),
-                source: 'Pricing',
-                service: plan.name,
-                note: periods[duration] + ' plan enquiry',
-              },
-              { keep: true },
-            )
-            if (result) set(result.ref)
-          }}
-        >
-          {!me ? (
-            fields
-          ) : (
-            <p>
-              Signed in as {me.name} · {me.email}
-            </p>
-          )}
-          <Tick name="agree" required>
-            I agree to a follow-up about this plan.
-          </Tick>
-          <Submit>Send plan enquiry</Submit>
-        </Form>
-      )}
-      {!d.config.pause &&
-        d.paymentMode !== 'off' &&
+      {enabled &&
         (!me ? (
           <>
-            <Link className="btn secondary" href={'/signup' + suffix}>
-              Try test checkout
+            <Link className="btn" href={'/signup' + suffix}>
+              Create account and continue <ArrowRight />
             </Link>
-            <Link className="textLink" href={'/login' + suffix}>
+            <Link className="btn secondary" href={'/login' + suffix}>
               Sign in to continue
             </Link>
           </>
         ) : customer ? (
           <button
-            className="btn secondary"
+            className="btn"
             onClick={() => act('select', { plan: plan.id, months: duration }, { go: '/onboarding' })}
           >
-            Try test checkout
+            Continue to checkout <ArrowRight />
           </button>
         ) : (
-          <p>Use a separate customer account for checkout tests.</p>
+          <p>Use your customer account to check out.</p>
         ))}
+      {(!me || customer) && (
+        <details open={!enabled}>
+          <summary>Enquire about this plan</summary>
+          <Form
+            onSubmit={async (p) => {
+              const result = await act(
+                'enquiry',
+                {
+                  ...p,
+                  ...(customer ? { name: me.name, phone: me.phone, email: me.email } : {}),
+                  source: 'Pricing',
+                  service: plan.name,
+                  note: periods[duration] + ' plan enquiry',
+                },
+                { keep: true },
+              )
+              if (result) set(result.ref)
+            }}
+          >
+            {!me ? (
+              fields
+            ) : (
+              <p>
+                Signed in as {me.name} · {me.email}
+              </p>
+            )}
+            <Tick name="agree" required>
+              I agree to a follow-up about this plan.
+            </Tick>
+            <Submit>Send plan enquiry</Submit>
+          </Form>
+        </details>
+      )}
       <Link className="textLink" href={'/contact' + suffix} onClick={close}>
         Ask the desk <ArrowUpRight />
       </Link>
@@ -281,23 +285,18 @@ export function Auth({ signup }) {
       view === 'login' ? 'login' : 'register',
       { ...p, ...(choice || {}) },
       {
-        go: (r) =>
-          r.data.me.role !== 'customer'
-            ? '/admin'
-            : choice
-              ? '/onboarding' + (view === 'login' ? suffix : '')
-              : '/customer',
+        go: (r) => (r.data.me.role !== 'customer' ? '/admin' : choice ? '/onboarding' : '/customer'),
       },
     )
   }
   return (
     <section className="auth section">
       <div className="card authCard">
-        <Title tag="Grow Wealth Research" title={me ? 'Your workspace' : title}>
+        <Title as="h1" tag="Grow Wealth Research" title={me ? 'Your workspace' : title}>
           {me
             ? me.name
             : view === 'create'
-              ? 'Create an account to contact support and follow your cases. No identity documents required.'
+              ? 'Save your plans, payment receipts and support conversations in one place.'
               : 'Use your registered email address.'}
         </Title>
         {me ? (
@@ -306,6 +305,12 @@ export function Auth({ signup }) {
           </Link>
         ) : (
           <>
+            {choice && (
+              <p className="sandboxNote">
+                {d.plans.find((p) => p.id === choice.plan)?.name} · {periods[choice.months]} · Continue
+                to checkout after sign-in.
+              </p>
+            )}
             <Form key={view} onSubmit={submit}>
               {view === 'create' ? (
                 fields
@@ -342,18 +347,6 @@ export function Auth({ signup }) {
                   hint={view === 'login' ? '' : '12–128 characters. Use a unique password.'}
                   autoComplete={view === 'login' ? 'current-password' : 'new-password'}
                 />
-              )}
-              {view === 'login' && (
-                <details>
-                  <summary>Super Admin sign-in</summary>
-                  <Field
-                    label="Authenticator code"
-                    name="otp"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    maxLength={6}
-                  />
-                </details>
               )}
               {view === 'create' && (
                 <Tick name="agree" required>
@@ -396,222 +389,367 @@ export function Auth({ signup }) {
   )
 }
 let loading
-async function loadGateway() {
-  if (window.Razorpay) return true
+function loadGateway() {
+  if (window.Razorpay) return Promise.resolve()
   if (!loading)
     loading = new Promise((resolve, reject) => {
-      const s = document.createElement('script')
-      s.src = 'https://checkout.razorpay.com/v1/checkout.js'
-      s.onload = () => (window.Razorpay ? resolve(true) : reject())
-      s.onerror = reject
-      document.head.appendChild(s)
-    }).catch(() => {
-      loading = null
-      return false
+      const script = document.createElement('script')
+      const fail = () => {
+        clearTimeout(timer)
+        script.remove()
+        loading = null
+        reject(new Error('Checkout did not load.'))
+      }
+      const timer = setTimeout(fail, 15000)
+      script.async = true
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+      script.onerror = fail
+      script.onload = () => {
+        clearTimeout(timer)
+        if (window.Razorpay) resolve()
+        else fail()
+      }
+      document.head.appendChild(script)
     })
   return loading
 }
+const orderOpen = (o) =>
+  o.gateway === 'razorpay_test' && ['Creating', 'Pending', 'Authorised'].includes(o.status)
+function resultCopy(o) {
+  switch (o.status) {
+    case 'Paid':
+      return ['Payment confirmed', 'Your plan and receipt are saved in your dashboard.']
+    case 'Authorised':
+      return [
+        'Awaiting confirmation',
+        'Razorpay authorised the payment. Please wait for capture before trying again.',
+      ]
+    case 'Failed':
+      return [
+        'Payment failed',
+        'No plan was activated by this attempt. You can review the plan and retry.',
+      ]
+    case 'Creating':
+      return ['Preparing your order', 'Your order is saved. Please wait for the checkout to be ready.']
+    case 'Cancelled':
+      return [
+        'Checkout closed',
+        'You can choose another plan. Any late confirmation will appear in Payments.',
+      ]
+    case 'Pending':
+      return [
+        'Complete your payment',
+        'If you already paid, check the status before reopening checkout.',
+      ]
+    default:
+      return [o.status, 'View your receipt and refund details in Payments.']
+  }
+}
 export function Onboarding() {
-  const { d, me, act, busy, problem, ready } = useApp()
-  const [order, setOrder] = useState(''),
-    [method, pick] = useState('UPI'),
-    [opening, open] = useState(false)
-  const intent = useRef(''),
-    attempt = useRef(false)
-  const [asked, setAsked] = useState(false)
-  const [wanted, setWanted] = useState(null)
-  useEffect(() => {
-    const q = new URLSearchParams(location.search)
-    if (q.has('plan')) setWanted({ plan: q.get('plan'), months: +q.get('months') })
-  }, [])
-  useEffect(() => {
-    if (ready && me?.role === 'customer' && wanted && !asked && !me.hold && !busy) {
-      setAsked(true)
-      act('select', wanted)
-    }
-  }, [ready, wanted, me?.id, busy, asked])
+  const { d, me, act, busy, problem, ready, refresh } = useApp()
+  const [selected, select] = useState(null),
+    [phase, stage] = useState(''),
+    [message, say] = useState('')
+  const attempt = useRef(false),
+    intent = useRef(''),
+    frame = useRef(null),
+    current = useRef(true)
   const q = me?.selection,
-    plan = d.plans.find((p) => p.id === q?.plan)
-  const pending = d.payments?.find((p) => p.status === 'Pending')
-  const o = d.payments?.find((p) => p.id === order) || pending
-  async function showGateway(saved) {
-    if (attempt.current) return
-    attempt.current = true
-    open(true)
-    const finish = () => {
-      attempt.current = false
-      open(false)
+    plan = d.plans.find((p) => p.id === q?.plan && p.active)
+  const enabled = d.paymentMode === 'razorpay_test' && !!d.checkoutKey && !d.config.pause && !me?.hold
+  const pending = d.payments?.find(orderOpen)
+  const o = selected ? d.payments?.find((x) => x.id === selected) : pending
+  const sub = o && d.subs?.find((s) => s.order === o.id)
+  const blocked = busy || !!phase
+  const visible = useRef(null)
+  visible.current = { act, refresh }
+  useEffect(() => {
+    current.current = true
+    const read = () => select(new URLSearchParams(location.search).get('order') || '')
+    read()
+    window.addEventListener('popstate', read)
+    return () => {
+      current.current = false
+      window.removeEventListener('popstate', read)
+      frame.current?.close?.()
     }
+  }, [])
+  function remember(id) {
+    select(id)
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '/onboarding' + (id ? '?order=' + encodeURIComponent(id) : ''),
+    )
+  }
+  useEffect(() => {
+    if (selected === '' && pending && !attempt.current && me?.role === 'customer') remember(pending.id)
+  }, [selected, pending?.id, me?.role])
+  useEffect(() => {
+    if (!o?.invoice || selected === null) return
+    document.getElementById('checkout-result')?.focus({ preventScroll: true })
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [o?.invoice, selected])
+  useEffect(() => {
+    if (!o || !orderOpen(o) || phase || !enabled || me?.role !== 'customer') return
+    let count = 0
+    const update = () => {
+      if (attempt.current || document.hidden) return
+      if (o.status === 'Creating' && Date.now() - Date.parse(o.at) < 60000) visible.current.refresh()
+      else visible.current.act('checkOrder', { id: o.id }, { quiet: true, keep: true })
+    }
+    const interval = setInterval(
+      () => {
+        if (++count <= (o.status === 'Creating' ? 26 : 4)) update()
+        else clearInterval(interval)
+      },
+      o.status === 'Creating' ? 2500 : 6500,
+    )
+    const focus = () => {
+      if (!document.hidden) update()
+    }
+    document.addEventListener('visibilitychange', focus)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', focus)
+    }
+  }, [o?.id, o?.status, phase, enabled, me?.id])
+  function release() {
+    attempt.current = false
+    frame.current = null
+    if (current.current) stage('')
+  }
+  async function start(saved) {
+    if (attempt.current || !enabled) return
+    attempt.current = true
+    say('')
+    stage('Preparing checkout…')
     try {
-      if (!(await loadGateway())) throw Error()
+      let order = saved
+      if (!order) {
+        if (!(await act('consent', { key: q.key, terms: d.config.terms, agree: true }, { quiet: true })))
+          return release()
+        intent.current ||= crypto.randomUUID()
+        const r = await act('pay', { key: q.key, request: intent.current }, { quiet: true })
+        if (!r) {
+          intent.current = ''
+          await refresh()
+          return release()
+        }
+        intent.current = ''
+        order = r.data.payments.find((x) => x.id === r.ref)
+        if (!current.current || !order) return release()
+        remember(order.id)
+        if (order.quote !== q.key || order.status !== 'Pending') return release()
+      } else {
+        const r = await act('resumeOrder', { id: order.id }, { quiet: true })
+        if (!r) return release()
+        order = r.data.payments.find((x) => x.id === order.id)
+        if (!order || order.status !== 'Pending') return release()
+      }
+      await loadGateway()
+      if (!current.current) return release()
+      let resolved = false
+      const finish = async (kind, response) => {
+        if (resolved || !current.current) return
+        resolved = true
+        stage('Confirming with Razorpay…')
+        try {
+          const r =
+            kind === 'success'
+              ? await act(
+                  'verifyOrder',
+                  {
+                    id: order.id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_signature: response.razorpay_signature,
+                  },
+                  { quiet: true },
+                )
+              : await act('checkOrder', { id: order.id }, { quiet: true })
+          const result = r?.data.payments.find((x) => x.id === order.id)
+          if (!result) say('Confirmation is delayed. Check the saved order before you retry.')
+          else if (result.status === 'Pending')
+            say(
+              kind === 'closed'
+                ? 'Checkout closed. Your order is saved.'
+                : kind === 'failed'
+                  ? 'This attempt failed. Check the status or reopen your order.'
+                  : 'Waiting for Razorpay to confirm the payment.',
+            )
+        } finally {
+          release()
+        }
+      }
       const gateway = new window.Razorpay({
         key: d.checkoutKey,
-        order_id: saved.ref,
-        amount: Math.round(saved.amount * 100),
+        order_id: order.ref,
+        amount: Math.round(order.amount * 100),
         currency: 'INR',
         name: 'Grow Wealth Research',
-        image: new URL('/brand/mark.png', window.location.origin).href,
-        description: 'TEST ONLY · ' + saved.label,
-        handler: async (response) => {
-          try {
-            await act('verifyOrder', { ...response, id: saved.id })
-          } finally {
-            finish()
-          }
-        },
-        modal: { ondismiss: finish },
+        description: order.label + ' · ' + periods[order.months],
+        image: new URL('/brand/mark.png', location.origin).href,
+        prefill: { name: me.name, email: me.email, contact: '+91' + me.phone },
+        handler: (response) => finish('success', response),
+        modal: { ondismiss: () => finish('closed'), escape: true, confirm_close: true },
+        retry: { enabled: false },
         theme: { color: '#193eaf' },
       })
+      frame.current = gateway
+      gateway.on('payment.failed', () => {
+        finish('failed')
+        gateway.close?.()
+      })
+      stage('Checkout open…')
       gateway.open()
     } catch {
-      finish()
-      problem('Unable to open Razorpay. Resume the same order from this screen.')
+      release()
+      problem('Could not open Razorpay. Check your connection and resume this order.')
     }
   }
-  async function pay(outcome) {
-    intent.current ||= crypto.randomUUID()
-    const r = await act('pay', { outcome, mode: method, key: q.key, request: intent.current })
-    if (!r) return
-    intent.current = ''
-    setOrder(r.ref)
-    const saved = r.data.payments.find((x) => x.id === r.ref)
-    if (saved?.gateway === 'razorpay_test' && saved.status === 'Pending') await showGateway(saved)
+  async function retry() {
+    const r = await act('select', { plan: o.plan, months: o.months }, { quiet: true })
+    if (r) {
+      say('')
+      remember('')
+    }
   }
-  const disabled = busy || opening || d.config.pause || d.paymentMode === 'off'
+  if (!ready || selected === null)
+    return (
+      <p className="loading" role="status">
+        Opening checkout…
+      </p>
+    )
+  if (me?.role !== 'customer')
+    return (
+      <div className="wrap section stack center">
+        <h1>Customer checkout</h1>
+        <p>Use your customer account to review your plan.</p>
+        <Link className="btn" href={me ? '/admin' : '/login'}>
+          {me ? 'Open dashboard' : 'Sign in'}
+        </Link>
+      </div>
+    )
+  const valid = plan && q.base === plan.prices[q.months]
+  const [title, description] = o
+    ? resultCopy(o)
+    : ['Review your plan', 'Confirm your details and the full one-time amount.']
   return (
     <section className="auth section">
-      <div className="card authCard">
-        <div className="stack">
-          <Title tag="Test checkout" title="Review your plan">
-            No money will be collected. This test does not verify identity, sign an agreement or activate
-            research.
-          </Title>
-          {!ready ? (
-            <p>Opening your desk…</p>
-          ) : !me || me.role !== 'customer' ? (
-            <Link className="btn" href="/login">
-              Sign in as a customer
-            </Link>
-          ) : me.hold ? (
-            <p>Contact support to review your account.</p>
-          ) : o ? (
-            <div className="stack">
-              <h2 role="status">
-                {o.status === 'Paid' ? 'Test payment successful' : 'Test payment · ' + o.status}
-              </h2>
-              <p>
-                {o.label} · {money(o.amount)} · {o.id}
-              </p>
-              {o.status === 'Pending' && o.gateway === 'razorpay_test' && (
-                <button
-                  className="btn secondary"
-                  disabled={busy}
-                  onClick={() => act('abandon', { id: o.id })}
-                >
-                  Close this test order
-                </button>
-              )}
-              {o.status === 'Pending' &&
-                (o.gateway === 'mock' ? (
-                  <div className="testOptions">
-                    {[true, false].map((paid) => (
-                      <button
-                        disabled={busy}
-                        className="btn secondary"
-                        key={String(paid)}
-                        onClick={() => act('resolve', { id: o.id, paid })}
-                      >
-                        {paid ? 'Simulate success' : 'Simulate failure'}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <>
-                    <p>Waiting for provider confirmation. Reuse this order if you closed checkout.</p>
-                    <button
-                      className="btn"
-                      disabled={disabled || d.paymentMode !== 'razorpay_test'}
-                      onClick={() => showGateway(o)}
-                    >
-                      Resume Razorpay test
-                    </button>
-                  </>
-                ))}
-              {['Failed', 'Cancelled'].includes(o.status) && q && (
-                <button className="btn" onClick={() => setOrder('')}>
-                  Try again
-                </button>
-              )}
-              <Link className="textLink" href="/customer/payments">
-                View test transactions
-              </Link>
-            </div>
-          ) : !q || !plan || !plan.active || plan.prices[q.months] !== q.base ? (
-            <>
-              <p>Choose an available plan and review the current quote.</p>
-              <Link className="btn" href="/pricing">
-                Choose plan
-              </Link>
-            </>
-          ) : (
-            <>
-              <PriceSummary plan={plan} months={q.months} />
-              {q.consent?.terms !== d.config.terms ? (
-                <Form
-                  onSubmit={() => act('consent', { key: q.key, agree: true, terms: d.config.terms })}
-                >
-                  <p>
-                    Review the{' '}
-                    <Link href="/terms" target="_blank">
-                      service terms
-                    </Link>{' '}
-                    and{' '}
-                    <Link href="/compliance" target="_blank">
-                      Investor Charter
-                    </Link>
-                    .
-                  </p>
-                  <Tick name="agree" required>
-                    I understand this is a test only and no subscription will start.
-                  </Tick>
-                  <Submit disabled={disabled}>Continue to test payment</Submit>
-                </Form>
-              ) : d.paymentMode === 'mock' ? (
-                <>
-                  <Field
-                    label="Test method"
-                    value={method}
-                    options={['UPI', 'Card', 'Net banking']}
-                    onChange={(e) => pick(e.target.value)}
-                  />
-                  <button className="btn" disabled={disabled} onClick={() => pay('Paid')}>
-                    Simulate success
-                  </button>
-                  <div className="testOptions">
-                    {['Failed', 'Pending', 'Cancelled'].map((x, i) => (
-                      <button
-                        className="btn secondary"
-                        disabled={disabled}
-                        key={x}
-                        onClick={() => pay(x)}
-                      >
-                        {['Failure', 'Pending', 'Cancel'][i]}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <button className="btn" disabled={disabled} onClick={() => pay('Pending')}>
-                  {opening ? 'Opening checkout…' : 'Open Razorpay test'}
-                </button>
-              )}
-              {disabled && !busy && !opening && <p>Checkout is paused.</p>}
-            </>
+      <div className="card authCard stack checkoutCard">
+        <div aria-live="polite" id="checkout-result" tabIndex={-1}>
+          {o?.invoice && o.status === 'Paid' && (
+            <CircleCheck className="confirmedMark" aria-hidden="true" />
           )}
-          <Link href="/customer" className="textLink">
-            My desk
-          </Link>
+          <Title as="h1" tag={o ? o.id : 'Secure checkout'} title={title}>
+            {description}
+          </Title>
+          {message && (!o || orderOpen(o)) && <p>{message}</p>}
+          {o && orderOpen(o) && q && (q.plan !== o.plan || q.months !== o.months) && (
+            <p>An earlier order is still open. Complete it or close it before choosing another plan.</p>
+          )}
         </div>
+        <p className="sandboxNote">Razorpay sandbox · No charge or live research.</p>
+        {o ? (
+          <>
+            <PriceSummary plan={{ name: o.label }} months={o.months} base={o.base} />
+            {sub && (
+              <div className="summaryBox termDates">
+                <strong>{sub.status === 'Cancelled' ? 'Cancelled' : 'Preview term'}</strong>
+                <p>
+                  {date(sub.start)} – {date(sub.end)}
+                </p>
+              </div>
+            )}
+            {o.invoice && (
+              <button
+                className="btn"
+                onClick={() =>
+                  import('./Files')
+                    .then((m) => m.invoice(o, sub, d.config))
+                    .catch(() => problem('Could not create your receipt. Try again in Payments.'))
+                }
+              >
+                <Download />
+                Download receipt
+              </button>
+            )}
+            {o.status === 'Pending' && enabled && (
+              <button className="btn" disabled={blocked} onClick={() => start(o)}>
+                {phase || 'Resume payment'}
+              </button>
+            )}
+            {o.ref && !o.invoice && enabled && (
+              <button
+                className="btn secondary"
+                disabled={blocked}
+                onClick={() => act('checkOrder', { id: o.id })}
+              >
+                Check payment status
+              </button>
+            )}
+            {o.status === 'Pending' && (
+              <button
+                className="textLink"
+                disabled={blocked}
+                onClick={() => act('abandon', { id: o.id }, { go: '/pricing' })}
+              >
+                Close order and choose another plan
+              </button>
+            )}
+            {['Failed', 'Cancelled'].includes(o.status) && enabled && (
+              <button className="btn" disabled={blocked} onClick={retry}>
+                Review and retry
+              </button>
+            )}
+            <Link className="btn secondary" href="/customer">
+              Go to dashboard <ArrowRight />
+            </Link>
+            <Link className="textLink" href="/customer/payments">
+              View orders and receipts
+            </Link>
+          </>
+        ) : valid && enabled && !selected ? (
+          <Form key={q.key + '-' + d.config.terms} onSubmit={() => start(null)}>
+            <p>
+              {me.name}
+              <br />
+              {me.email}
+            </p>
+            <PriceSummary plan={plan} months={q.months} base={q.base} />
+            <Tick name="agree" required>
+              I accept the{' '}
+              <Link href="/terms" target="_blank">
+                service terms
+              </Link>{' '}
+              and{' '}
+              <Link href="/refund" target="_blank">
+                refund policy
+              </Link>{' '}
+              and have read the{' '}
+              <Link href="/compliance" target="_blank">
+                Investor Charter
+              </Link>
+              .
+            </Tick>
+            <button className="btn" disabled={blocked} type="submit">
+              <LockKeyhole />
+              {phase || 'Pay ' + money(total(q.base))}
+            </button>
+          </Form>
+        ) : (
+          <p>
+            {selected
+              ? 'Order unavailable in this account.'
+              : !enabled
+                ? 'Checkout is currently closed. Contact the desk for assistance.'
+                : 'Choose an available plan to see your current price.'}
+          </p>
+        )}
+        <Link className="textLink" href="/pricing">
+          <ArrowLeft /> View plans
+        </Link>
       </div>
     </section>
   )

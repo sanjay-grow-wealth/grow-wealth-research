@@ -1,64 +1,84 @@
-# Connect Grow Wealth Research to the client's GoDaddy domain
+# Update growwealthresearch.com
 
-GoDaddy holds the domain registration. The hosting plan controls the Next.js runtime and the database. You can keep the domain at GoDaddy with either hosting arrangement.
+Use the existing GoDaddy Node.js application, repository and hosted MySQL database. No DNS change, new domain, second database purchase or SQL import is needed for this update. Only the account owner should enter secrets. The instructions below use the GoDaddy dashboard labels in the supplied screenshots.
 
-## 1. Choose the deployment path
+## 1. Keep a rollback point
 
-| Client's existing products | Steps |
-|---|---|
-| GoDaddy domain with Hostinger Web app | Use [HOSTINGER.md](HOSTINGER.md) for the application and MySQL. Then use sections 3 and 4 below for the domain. |
-| GoDaddy domain and an active GoDaddy Node.js hosting option | Use section 2. Choose the client's existing domain in the app settings. When DNS is already connected, proceed to section 4. |
-| GoDaddy domain and an application at a different provider | Keep the app and database in place. Use that host's DNS targets in section 3. |
-| Domain only, or unclear invoice | Check the actual hosting account before changing DNS. A domain registration by itself provides no application server or MySQL login. |
+1. Go to **My Apps → grow-wealth-research → Settings → Hosted Database → Export SQL**. Save it outside the project on an encrypted drive. Keep a copy of your current configuration and Git commit. Never commit a database export.
+2. Your dashboard says Preview and Publish share a database. A preview can change real records. Use dummy customer information, avoid changing prices during checks and keep all live keys out of this build. A separate local database is preferable for rehearsals.
+3. Extract this release into a separate directory. Copy the project files, including the updated package-lock.json, into the existing repository root beside package.json. Preserve your .git directory, private environment files and any local changes. Use CHANGES.md for a selective merge. Run the following locally on Node 22.18+ or Node 24.
 
-For an already working deployment on the correct domain, update the existing project with the supplied ZIP. Keep the private environment variables, database and DNS unchanged. Back up the website and database before deployment. The logo update needs no database migration. The example domains in this guide are placeholders.
+```sh
+npm ci
+npm test
+npm run build
+git status --short
+git remote -v
+```
 
-## 2. Deploy if GoDaddy also hosts the app
+4. In VS Code Source Control, review the changed files. Commit only the source files, lockfile and documentation. Keep .env, .next, node_modules, screenshots, exports, credentials and other local data out of Git. Push to the deployed branch of sanjay-grow-wealth/grow-wealth-research using an authorised account. Confirm that Preview shows the expected commit. If the app uses manual updates, choose **Update Preview** on Overview.
 
-1. Open the client's GoDaddy product dashboard. Identify the active Web Hosting or Node.js Hosting plan and select its Node.js app controls. Confirm the app allowance, MySQL availability and runtime before agreeing to any additional purchase. If a project already exists, keep its secrets and data. Skip the initial owner setup.
-2. For a new installation extract a separate copy on Sanjay's trusted computer. Use Node.js 22.18 or later in the 22.x line, or Node.js 24. Run npm ci followed by npm run setup. Enter Sanjay's private administrator email. Keep the generated password and authenticator recovery key in a password manager and enrol the QR code. Never put the resulting private .env file into a public directory or the source ZIP.
-3. Open Node.js Hosting → Upload ZIP, or Upload New Code in the existing application. Upload the original ZIP with package.json at the root. The Next.js app builds with npm run build and starts with npm start. Let the host provide PORT. A static upload to public_html cannot execute these API routes.
-4. In the app settings enter the generated private configuration through the environment variables or secrets controls. Set APP_URL to the actual HTTPS preview origin for staging. Use PAYMENT_MODE=mock, KYC_PROVIDER=disabled and PUBLIC_INDEXING=false while testing. Keep live payment keys empty.
-5. Open the app's Database panel. Check whether managed MySQL is available for this deployment. A preview may have different database access from a published app. If the host supplies a mysql:// connection URI, use it as DATABASE_URL. Otherwise enter the individual settings below. Omit empty database variables from the deployed settings. Keep any working managed connection.
-6. For a separate GoDaddy Web Hosting (cPanel) database use My Products → Web Hosting → Manage → cPanel Admin → Databases → MySQL Database Wizard. Only do this if the Node application can access that database. For a new database, create a dedicated user, assign it and use the complete names including account prefixes. GoDaddy documents localhost for the same cPanel server. A separately managed Node app may have a different database endpoint. Confirm connectivity and verified TLS with the host before connecting across services.
-7. Restart the application and visit /api/health. The first configured request creates the required tables. In the app's domain settings choose the existing domain registered at GoDaddy. Review proposed DNS changes and preserve the client's existing email settings. If the connection completes automatically, skip manual DNS edits.
+## 2. Set GoDaddy secrets
 
-### Example for individual database fields
+Open **My Apps → grow-wealth-research → Settings → Secrets → Publish** for the website on the custom domain. Preview has separate secrets. Use the exact HTTPS origin for each environment. Avoid copying a local .env into the dashboard.
 
-Leave DATABASE_URL empty or unset if entering these fields. A non-empty URL takes priority. Replace every placeholder privately with the actual connection details.
+| Name | Value on Publish |
+| --- | --- |
+| APP_URL | https://growwealthresearch.com |
+| PAYMENT_MODE | razorpay_test |
+| RAZORPAY_KEY_ID | The merchant's Test Mode key ID beginning with rzp_test_ |
+| RAZORPAY_KEY_SECRET | The matching Test Mode key secret from the same account |
+| RAZORPAY_WEBHOOK_SECRET | A new long random string also entered in the Test Mode webhook settings |
+| KYC_PROVIDER | disabled |
+| PUBLIC_INDEXING | false during validation |
+| ADMIN_EMAIL, ADMIN_PASSWORD_HASH, AUTH_SECRET | Preserve the existing values |
+| CRON_SECRET, SMTP_* and VAPID_* | Preserve existing configuration where used |
+| DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD | Leave automatically injected hosted MySQL values alone |
+| DB_SSL | Keep the working setting for your deployment. Use true with a trusted TLS connection |
 
-~~~dotenv
-DB_HOST=host_from_database_panel
-DB_PORT=3306
-DB_NAME=full_database_name
-DB_USER=full_database_user
-DB_PASSWORD=private_database_password
-DB_SSL=true
-DB_POOL_SIZE=4
-~~~
+The original ADMIN_TOTP_SECRET is ignored by this release. Keep a secure backup until rollback is no longer required. Do not put any actual secret in a NEXT_PUBLIC_ variable. Leave DATABASE_URL unset if GoDaddy supplies DB_*.
 
-Set DB_SSL=false only for a trusted local connection without TLS. Use verified TLS for a remote host. The database user needs CREATE, SELECT, INSERT, UPDATE and DELETE on the dedicated database. Keep database credentials out of domain settings and browser code.
+Generate a fresh webhook secret locally in a private terminal if needed. Save the output in your password manager and the two dashboards.
 
-## 3. Point a GoDaddy domain to an external app host
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
 
-1. Test on a temporary URL first. Add the existing domain to that application. In Hostinger select Websites → Connect → Connect via DNS record. Copy the exact values the host displays for this app. An IP address from a sample or another account will point visitors to the wrong site.
-2. Check which nameservers are active. With GoDaddy nameservers open [GoDaddy Domain Portfolio](https://dcc.godaddy.com/control/portfolio), select the domain, then choose DNS → DNS Records. For custom nameservers edit the active provider's DNS zone.
-3. Save the current zone and record the old web targets for rollback. Check the effect on any existing site, forwarding and mail routed through the root domain. Coordinate the switchover with the owner.
-4. For Hostinger's DNS record option, set the A records for @ and www to the address shown by the host. If another host specifies a CNAME for www, use that target instead of an A record at www. Resolve only conflicting web records for those hostnames, including obsolete IPv6 addresses. Never publish an A record and CNAME at the same name.
-5. Keep the active nameservers and all unrelated mail and verification records, including MX, SPF, DKIM and DMARC. Check the host's connection status. Allow DNS to update, verify the certificates for the main and www addresses and test the existing email service.
+For a first installation only, run npm run setup in a new local project with no .env. It asks for Sanjay's email, creates a random password shown once and writes the private configuration. Save the password safely. Use the generated ADMIN_EMAIL, ADMIN_PASSWORD_HASH, AUTH_SECRET and CRON_SECRET in the dashboard. Set the correct hosted APP_URL and preserve the hosted DB_* fields. The first successful database initialization seeds Sanjay Gupta. A later setup run cannot reset a stored owner.
 
-## 4. Check the final domain
+## 3. Connect Razorpay
 
-- Set APP_URL at the application host to the exact public origin, for example APP_URL=https://example.in. Replace the entire example with the real domain. Include www only if that is the preferred hostname. Add no path. Redirect the other hostname to this address at the host, then redeploy. A mismatched origin leads to HTTP 403 on forms.
-- Open /api/health over HTTPS. Look for status ok, database connected and paidAccess false. For a 503 check private server logs, the database assignment and the administrator settings.
-- At /login expand Super Admin sign-in. Confirm Sanjay Gupta, the address, complaint contacts, disclosures and all prices. Create one staging enquiry in a private browser, verify it at /admin/leads and confirm it survives a restart.
-- Check both hostnames, the mobile menu, sign-in, password recovery and notifications. Update any reminder scheduler or test webhook destinations if the hostname changed. Re-enable browser push on the new domain if needed.
-- Keep test records separate from public data. Read [OPERATIONS.md](OPERATIONS.md) and complete the business and compliance review before public enquiries. Use PAYMENT_MODE=off and KYC_PROVIDER=disabled for the public enquiry site. Payment collection and paid access remain disabled.
-- Keep the old service available until checks pass. If the switch fails, restore the old web records, APP_URL and previous deployment.
+1. In the merchant dashboard select **Test Mode** and use the API key pair from that mode. Confirm automatic capture is enabled. An authorisation alone leaves the plan pending.
+2. Add a Test Mode webhook with this exact HTTPS address and the separate secret from step 2. This URL must accept direct POST requests without a sign-in wall, redirect or browser challenge.
 
-## Official setup references
+```text
+https://growwealthresearch.com/api/razorpay/webhook
+```
 
-- [GoDaddy DNS](https://www.godaddy.com/en-in/help/manage-dns-records-680) and [A records](https://www.godaddy.com/en-in/help/add-or-edit-an-a-record-42546)
-- [GoDaddy Node.js Hosting](https://www.godaddy.com/en-in/hosting/nodejs) and [uploading an application](https://www.godaddy.com/en-in/help/upload-my-ai-generated-app-to-nodejs-hosting-42987)
-- [GoDaddy cPanel MySQL](https://www.godaddy.com/en-in/help/create-a-mysql-database-in-my-web-hosting-cpanel-16016) and [database hostname](https://www.godaddy.com/en-in/help/find-your-database-hostname-23889)
-- [Point an existing domain to Hostinger](https://www.hostinger.com/support/1863967-how-to-point-a-domain-to-hostinger/)
+3. Select payment.authorized, payment.captured, payment.failed, order.paid, refund.created, refund.processed and refund.failed where offered. Save and enable the webhook. The app validates signatures from the original request body. Browser verification works with the two checkout keys. A webhook also handles closing the browser, network interruptions and delayed capture.
+4. For Preview, an authenticated GoDaddy preview address may block external webhooks. Use a reachable sandbox deployment for delivery checks. One endpoint should serve each order source. Do not connect a live webhook to this app.
+
+Read Razorpay's [Standard Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/), [webhook setup](https://razorpay.com/docs/webhooks/setup/), [signature validation](https://razorpay.com/docs/webhooks/validate-test/) and [sandbox payment details](https://razorpay.com/docs/payments/payment-gateway/quick-integration/integration-steps/).
+
+## 4. Publish and verify
+
+1. Save the secrets and rebuild or restart the matching environment. Review **Overview → Preview** and select **Publish to Live** for the intended commit when ready. GoDaddy publication makes the pages public. Razorpay remains in its sandbox. Visitors will be able to create actual database records.
+2. Open [health](https://growwealthresearch.com/api/health). Expect status **ok**, database **connected**, checkout **sandbox**, paidAccess **false**. This checks local configuration and database availability. A successful order proves Razorpay accepted the keys.
+3. Open [login](https://growwealthresearch.com/login) and enter Sanjay's saved email and original password. Owner sign-in opens /admin. The password hash is never the password. Public account creation always creates a customer. Customer password recovery requires verified SMTP settings and cannot reset the owner.
+4. In **Launch settings**, check the checkout and webhook indicators. Clear the pause checkbox if you want to exercise checkout. In **Plans & pricing**, confirm that the desired plans are active with a nonzero price for your term.
+5. Use a separate browser profile for the customer. Start at [pricing](https://growwealthresearch.com/pricing). Follow the checklist in TESTS.md. Confirm the event received a 2xx response in Razorpay. Avoid using personal payment credentials.
+6. To close public checkout after review, set PAYMENT_MODE to off and restart the app. Enquiries, account access and earlier receipts remain. Keep the webhook active for delayed confirmations. For an urgent pause use Launch settings. That control also pauses internal publication.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Enquire appears instead of Pay Now | Check Publish secrets, the rzp_test_ prefix, the matching secret, PAYMENT_MODE and the pause switch. Rebuild or restart the correct environment. |
+| No plans or offline banner | Check /api/health and GoDaddy Runtime Logs. Check required owner variables, the automatically attached database and the plans in the admin catalogue. The app reads config/pricing.csv from the project root. |
+| Sign-in form rejects the request | APP_URL must match the request origin. Use the root domain over HTTPS. Check the deployed commit and current browser cookies. The www alias also needs working DNS and TLS. |
+| Wrong credentials | Use the original owner email and password stored at initial setup. Replacing the initial hash does not rotate a stored owner. Rate limiting can require a wait after repeated failures. |
+| Payment remains pending | Compare the order ID in the merchant dashboard. Confirm capture and webhook delivery. Use Check payment status in the saved order before retrying. |
+| Razorpay API error | Check that both keys are from the same merchant and mode, that no quotes or spaces were pasted and that the gateway accepts the chosen amount. Review the server status code without printing secrets. |
+| Webhook rejected | Confirm the exact endpoint, event mode, signing secret, content type and unchanged body. A public GET to the endpoint is not a delivery check. |
+
+A live key change alone cannot activate live fees. Review the compliance, identity, access, tax and operational work in OPERATIONS.md first.

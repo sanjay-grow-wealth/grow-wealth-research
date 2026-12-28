@@ -1,32 +1,63 @@
-# Verification and acceptance
+# Verification guide for 2.1.0
 
-## Local results
-
-The GoDaddy and client logo update was exercised locally with Node 22.24.0, Next.js 16.5.3 in production mode, a disposable MariaDB 11.8.9 server on loopback and Chromium. The previous release also ran on Node 24.24.0. The server used the MySQL driver in this package.
+## Checks completed before packaging
 
 | Check | Result |
-|---|---|
-| Production build and unit tests | Successful build and 14 passing tests. Cases include role isolation, calendar boundaries, invalid prices, authenticator replay, payment amount, HMAC verification and duplicate or late webhook events. Razorpay HTTP responses were simulated. |
-| HTTP workflows | 58 actions passed against the application and real local database. Checks covered concurrent requests, payment isolation, guest complaint tracking, CRM, pricing, internal reports, owner access, role restrictions, messages, reminders and audit history. |
-| Navigation and layout | Checked 66 public and workspace routes and 130 width cases across the suite, from 320 to 1440 CSS pixels. No horizontal overflow detected in those cases. Reviewed screenshots including dark and light themes. Exercised PDF, CSV and XLSX downloads. |
-| Accessibility | 15 axe scans on selected screens. No violations were reported for the automated rule set. Manual screen-reader testing and a complete WCAG AAA audit are still needed. |
-| Branding | Verified light and dark web assets, accessible home links, the header, footer, customer and admin panels, PNG icon routes and the image embedded in each test receipt page. |
-| Persistence (base release) | Restarted the local database server. Test records persisted and the connection using individual DB variables worked. |
-| Mail (base release) | A separate local TLS mail sink accepted enquiry, email confirmation and password recovery messages. Invalid and reused codes were rejected. No customer inboxes were used. |
-| Dependency check (base release) | npm audit --omit=dev reported zero known vulnerabilities during the check. Repeat before deployment. |
+| --- | --- |
+| Dependency install from package-lock.json and production webpack build | Passed with Node 22.24 and Next.js 16.5.3 |
+| npm test | 19 passed, 0 failed |
+| Local integration run | 66 API actions passed on an isolated MariaDB 11.8.9 database |
+| Upgrade rehearsal | Initialized a disposable database with the previous GoDaddy release, then confirmed a saved configuration value and owner password survived the upgrade |
+| Chromium | 129 width checks from 320 to 1440 CSS pixels, including public pages and signed-in desks |
+| Automated accessibility | 19 axe scans reported no issues under the configured checks |
 
-## How to repeat the automated suites
+The integration harness substitutes Razorpay responses on loopback and supplies the hosted checkout callbacks through Playwright. Tests covered a closed window and resume, failed payment and retry, signature and amount rejection, repeated notifications, capture, a PDF download, returning-customer login, a scheduled renewal, a refund request, finance actions, CRM, permissions and the reminder job. The database and browser were real local instances. The tests did not contact the merchant's Razorpay account, GoDaddy MySQL, an external mail provider or a push device.
 
-Run npm ci and npm test in the extracted project. These tests need no external service. For the HTTP and browser suites use only a disposable local database with a dedicated account. The tests create and modify records, including prices, cases and users. Never run against public or customer data.
+The results do not certify accessibility, security, regulatory compliance, payment provider acceptance or hosting capacity. Review keyboard navigation, screen readers, 200–400% zoom, contrast, reduced motion and actual mobile payment windows before release.
 
-1. Run npm run setup in a fresh test directory. Save the generated test password privately. Keep APP_URL=http://127.0.0.1:3000, PAYMENT_MODE=mock, KYC_PROVIDER=disabled. Supply local database settings. Keep SMTP blank or use an isolated test mail sink.
-2. Run npm run db:check, then npm run build, then npm start. Wait for /api/health to indicate a connected database.
-3. In a second terminal in that test directory, set GWR_TEST_LOCAL to yes and GWR_TEST_PASSWORD to the locally generated owner password in the private process environment. Do not commit or expose the credentials. Run npm run test:integration.
-4. Install a compatible Chromium with npx playwright install chromium, or set CHROMIUM_PATH to a compatible executable. Allow a new authenticator period between owner logins. Run npm run check:ui. Optional GWR_SCREENSHOTS points to a private existing directory. This script runs in a controlled local environment. Keep it away from untrusted websites.
-5. Use a new disposable database for each clean test. Remove the test credentials and private screenshots afterwards.
+## Merchant acceptance checklist
 
-## Customer acceptance before public use
+Use the ordinary deployment in [GODADDY.md](GODADDY.md). Do not start the local fixture below. Preview and Publish share the hosted database. Use a controlled account and no real payment details.
 
-Test the actual hosting account, HTTPS, backups and a restore, the authorised mail sender, phone browser push permissions and opt-out, and password recovery on a staging site. Confirm desktop and mobile behaviour with keyboard, zoom, real devices and screen readers. Test anticipated campaign traffic. Check all labels, contact information, business credentials, fees, disclosure texts and complaint figures with the owner.
+1. Check /api/health for status ok, database connected, checkout sandbox and paidAccess false. Owner sign-in at /login must open /admin with email and password. Review launch settings and programme prices, then sign out.
+2. In a separate browser, verify that the chart can be skipped and the risk notice still works. Scroll to the FAQ and search it. Confirm the theme toggle, consultation form and mobile navigation.
+3. Choose a term in /pricing, click Pay Now and create a new customer. Verify that the correct quote and consent appear. Compare the total to the Razorpay order amount. Cancel once, reload and resume the same order.
+4. Use the payment methods and credentials provided by Razorpay for Test Mode. Try a failed payment, then retry. The same customer account must persist. Check that an authorised payment appears as pending until it is captured.
+5. Complete one successful checkout. Verify capture, the payment ID and a successful webhook response in Razorpay. Verify one term, the amount, one downloadable PDF receipt and the customer's inbox. Refresh and sign in again. The same purchase should remain on the account. Compare it with the staff view in Subscribers and Payments. A matching lead that allows follow-up should show the activity.
+6. Repeat once for an existing customer. Close the tab after completing the payment at Razorpay. Confirm the webhook updates the order or use Check payment status under /customer/payments. Confirm a same-plan renewal is scheduled after the current term. Check /customer/subscriptions.
+7. Request a refund on the renewal, then review and submit it from the finance desk. Confirm the final status in Razorpay. Only the refunded term should be cancelled. The earlier receipt should remain available.
+8. Verify that there is no KYC request and that a sandbox subscription cannot access paid research. If email and Web Push are configured, verify delivery separately on a controlled account and device.
 
-The local checks did not exercise the GoDaddy account, live DNS, Hostinger, a real Razorpay account, handset push delivery, public email delivery, Digio, a KRA, external regulatory filings or live subscriptions. The results do not establish regulatory, security, performance or accessibility certification.
+## Repeat the local checks
+
+Run npm ci, npm test and npm run build from the project root. For browser and integration checks use a new disposable local MySQL database, never the deployed database. The suites create accounts, change prices and write many records. Use a separate checkout of the code and a fresh database per run.
+
+1. Run npm run setup with a disposable email. Save the temporary password. In this local .env only, fill in DB_NAME, DB_PORT, DB_USER and DB_PASSWORD for the disposable database. Leave SMTP_HOST and DATABASE_URL empty.
+2. Set the following local values. Replace the placeholders. Use separate arbitrary long random values for the two fixture secrets.
+
+```dotenv
+APP_URL=http://127.0.0.1:3000
+DB_HOST=127.0.0.1
+GWR_TEST_LOCAL=yes
+GWR_TEST_PASSWORD=<disposable owner password from setup>
+PAYMENT_MODE=razorpay_test
+RAZORPAY_KEY_ID=rzp_test_LocalOnly
+RAZORPAY_KEY_SECRET=<local fixture secret>
+RAZORPAY_WEBHOOK_SECRET=<another local fixture secret>
+```
+
+3. In the first terminal start the offline process. The ordinary development and production start commands do not import the provider fixture.
+
+```sh
+node --env-file=.env --require ./tests/provider.cjs node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+```
+
+4. From another terminal in the same directory run these commands in order. Use CHROMIUM_PATH for an existing Chromium binary or install the Playwright browser.
+
+```sh
+npx playwright install chromium
+npm run test:integration
+npm run check:ui
+```
+
+Stop the process when finished. Remove the disposable credentials and database. Never publish the fixture values, the local .env, a database dump or generated screenshots.

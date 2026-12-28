@@ -2,18 +2,7 @@
 import Link from 'next/link'
 import { Printer, ArrowUpRight } from 'lucide-react'
 import { useApp } from './Shared'
-import { standardTerms, disclaimer } from '../lib/catalog.mjs'
-export const docs = [
-  ['disclaimer', 'Disclaimer'],
-  ['escalation-matrix', 'Escalation matrix'],
-  ['code-of-conduct', 'Code of conduct'],
-  ['audit-status', 'Audit status'],
-  ['disclosures', 'Disclosures'],
-  ['grievance-redressal', 'Grievance redressal'],
-  ['complaints', 'Complaint data'],
-  ['investor-charter', 'Investor Charter'],
-  ['pmla-policy', 'PMLA policy'],
-]
+import { standardTerms, disclaimer, docs } from '../lib/catalog.mjs'
 export function Compliance() {
   const { d } = useApp(),
     c = d.config
@@ -218,12 +207,13 @@ const policies = {
   privacy: [
     'Privacy notice',
     'We collect the contact information you submit to manage enquiries, accounts, case correspondence and service preferences. Do not upload identity documents or payment information.',
+    'Opening checkout shares your name, email, phone number and order details with Razorpay for processing. Use sample payment details only. We retain the payment reference and status, never your card number or PIN.',
     'Access is limited by staff role. We use a session cookie for sign-in and browser storage for theme and risk notice preferences. MySQL holds business records, including consent and activity history. Applicable legal and dispute obligations may require retention after an account closes.',
     'Email and optional browser push use external providers when enabled. WhatsApp opens a separate service. You can disable alerts in your profile. Contact the desk to correct your data, withdraw contact permission or raise a privacy concern.',
   ],
   refund: [
     'Cancellation and refunds',
-    'Paid subscriptions are currently closed. All transactions in the test checkout are simulations. They collect no funds and create no financial obligation.',
+    'Razorpay sandbox orders create preview terms. No funds move. To cancel, open Payments & receipts, select the receipt and request a refund. When Razorpay confirms the sandbox refund, the corresponding preview term ends.',
     'If you receive an unexpected payment request, do not pay. Contact the desk using its published details and retain the reference number.',
   ],
   terms: ['Service terms', ...standardTerms],
