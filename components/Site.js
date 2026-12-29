@@ -78,7 +78,7 @@ export default function Site({ page }) {
                 {d.paymentMode === 'razorpay_test' && !c.pause
                   ? 'Preview plans available'
                   : d.paymentMode === 'razorpay_live' && !c.pause
-                    ? 'Checkout for approved clients'
+                    ? 'Online checkout available'
                     : 'Contact the research desk'}
               </span>
             </span>

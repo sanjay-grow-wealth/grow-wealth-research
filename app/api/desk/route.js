@@ -79,7 +79,6 @@ const subsets = {
   ledger: ['people', 'ledger'],
   website: ['people'],
   settings: ['people'],
-  billingAccess: ['people', 'templates'],
   staff: ['people', 'leads'],
   lead: ['people', 'leads', 'templates'],
   import: ['people', 'leads'],

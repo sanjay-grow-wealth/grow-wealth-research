@@ -1,7 +1,7 @@
 # Operating guide
 
 > **Live checkout update**
-> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for production payments, approvals, receipts and refunds. It supersedes the sandbox-only payment instructions in this guide.
+> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for direct checkout, receipts and refunds in production. It supersedes the sandbox-only payment instructions in this guide.
 
 ## Sanjay Gupta's desk
 

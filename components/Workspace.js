@@ -250,7 +250,7 @@ export default function Workspace({ area, view }) {
         <div className="deskBottom spread">
           <span>
             {d.paymentMode === 'razorpay_live'
-              ? 'Live billing · Approved clients only'
+              ? 'Live payments · Razorpay'
               : d.paymentMode === 'razorpay_test'
                 ? 'Preview plans · No charges'
                 : 'Checkout closed'}
@@ -750,8 +750,8 @@ function SettingsPanel() {
       <section className="card stack">
         <h2>Launch settings</h2>
         <p>
-          Only captured live payments count towards collections. Open Subscribers to manage live billing
-          for clients who have completed onboarding.
+          Customers can pay directly after accepting the terms. Only captured live payments count towards
+          collections. Use Subscribers to place an individual account on hold.
         </p>
         <Form onSubmit={(p) => act('settings', p)}>
           <Tick name="pause" defaultChecked={d.config.pause}>

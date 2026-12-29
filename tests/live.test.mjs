@@ -43,16 +43,6 @@ function fixture() {
   }
   s.people.push(u)
   for (const { id } of s.people) s.sessions[id] = { id, expires: Date.now() + 60000 }
-  const bill = (enable = true) => ({
-    id: u.id,
-    terms: s.config.terms,
-    phone: u.phone,
-    family: u.family,
-    previous: u.billing?.at || '',
-    enable,
-    confirm: enable,
-  })
-  const approve = () => apply(s, 'owner', 'billingAccess', bill())
   const choose = async () => {
     await apply(s, 'u', 'select', { plan: 'cash', months: 1 })
     const { key, base, gstPercent, gateway } = u.selection
@@ -67,7 +57,7 @@ function fixture() {
     finishOrder(s, o.id, 'order_' + s.payments.length)
     return o
   }
-  return { s, u, bill, approve, choose, order }
+  return { s, u, choose, order }
 }
 const captured = (o) => ({
   id: 'pay_' + o.ref.slice(6),
@@ -95,34 +85,89 @@ test('Live checkout closes for incomplete or mixed credentials and unconfirmed t
     assert.ok(checkoutIssue({ ...env, ...override }))
 })
 
-test('Only owner can release live billing. Agreement, phone and family must stay current', async () => {
-  const { s, u, bill, approve, choose } = fixture()
-  const consent = await choose()
-  await assert.rejects(apply(s, 'u', 'consent', consent), { status: 403 })
-  await assert.rejects(apply(s, 'u', 'billingAccess', bill()), { status: 403 })
-  await assert.rejects(apply(s, 'owner', 'billingAccess', { ...bill(), confirm: false }), {
-    status: 409,
-  })
-  await approve()
-  assert.equal(u.kyc, 'Not started')
-  assert.equal(snapshot(s, 'u').kycEnabled, false)
+test('An active customer can pay from signup without a staff action or KYC decision', async () => {
+  const { s, u, order } = fixture()
   assert.equal(snapshot(s, 'u').me.canPayLive, true)
-  await assert.rejects(apply(s, 'u', 'consent', { ...consent, amount: 1 }), { status: 409 })
-  await apply(s, 'u', 'consent', consent)
-  u.phone = '9000000002'
-  await assert.rejects(apply(s, 'u', 'pay', { key: consent.key, request: 'attempt' }), { status: 403 })
+  assert.equal(snapshot(s, 'u').kycEnabled, false)
+  assert.equal(snapshot(s, 'owner').me.canPayLive, false)
+  const o = await order()
+  assert.equal(o.consent.approval, undefined)
+  assert.equal(o.consent.amount, o.amount)
+  assert.equal(s.subs.length, 0)
+  s.calls.push(
+    { id: 'cash-call', plan: 'cash', status: 'Open', audience: ['u'], history: [] },
+    { id: 'other-call', plan: 'other', status: 'Open', audience: ['u'], history: [] },
+  )
+  assert.equal(snapshot(s, 'u').calls.length, 0)
+  assert.equal(settle(s, captured(o), LIVE), true)
+  assert.deepEqual(
+    snapshot(s, 'u').calls.map((c) => c.id),
+    ['cash-call'],
+  )
+  assert.equal(u.billing, undefined)
+  assert.equal(u.kyc, 'Not started')
+  u.hold = true
+  assert.equal(snapshot(s, 'u').calls.length, 0)
+})
+
+test('Former billing flags are ignored. A previously signed pending order can finish only once', async () => {
+  const { s, u, order } = fixture()
+  u.billing = { at: 'old', terms: 'old', enabled: false }
+  assert.equal(snapshot(s, 'u').me.canPayLive, true)
+  assert.equal(snapshot(s, 'u').me.billing, undefined)
+  for (const actor of ['owner', 'u'])
+    await assert.rejects(apply(s, actor, 'billingAccess', { id: u.id, enable: true }), { status: 400 })
+  const o = await order()
+  o.consent.approval = 'previous'
+  await apply(s, 'u', 'resumeOrder', { id: o.id })
+  assert.equal(settle(s, captured(o), LIVE), true)
+  assert.equal(settle(s, captured(o), LIVE), false)
+  assert.equal(s.subs.length, 1)
+  assert.equal(u.billing.at, 'old')
+})
+
+test('Live checkout requires the customer to agree to the exact current quote and terms', async () => {
+  const { s, choose } = fixture()
+  const q = await choose()
+  const pay = () => apply(s, 'u', 'pay', { key: q.key, request: secret() })
+  await assert.rejects(pay(), { status: 409 })
+  await assert.rejects(apply(s, 'u', 'consent', { ...q, agree: false }), { status: 400 })
+  await assert.rejects(apply(s, 'u', 'consent', { ...q, amount: 1 }), { status: 409 })
+  await apply(s, 'u', 'consent', q)
+  s.config.terms = 'changed'
+  await assert.rejects(pay(), { status: 409 })
   assert.equal(s.payments.length, 0)
-  await approve()
-  u.family = 'New'
+})
+
+test('Account suspension and global pause still prevent checkout and payment resumption', async () => {
+  const { s, u, choose, order } = fixture()
+  const q = await choose()
+  u.hold = true
   assert.equal(snapshot(s, 'u').me.canPayLive, false)
-  await approve()
-  s.config.terms = 'new'
-  assert.equal(snapshot(s, 'u').me.canPayLive, false)
+  await assert.rejects(apply(s, 'u', 'consent', q), { status: 403 })
+  u.hold = false
+  await apply(s, 'u', 'consent', q)
+  u.hold = true
+  await assert.rejects(apply(s, 'u', 'pay', { key: q.key, request: secret() }), { status: 409 })
+  u.hold = false
+  const o = await order()
+  const resume = () => apply(s, 'u', 'resumeOrder', { id: o.id })
+  s.config.pause = true
+  await assert.rejects(resume())
+  s.config.pause = false
+  u.hold = true
+  await assert.rejects(resume(), { status: 409 })
+  assert.equal(s.subs.length, 0)
+})
+
+test('An uninstalled identity provider cannot be mistaken for disabled verification', async () => {
+  const { s } = fixture()
+  env.KYC_PROVIDER = 'uninstalled'
+  assert.throws(() => snapshot(s, 'u'), { status: 503 })
 })
 
 test('Only a matching raw-body signature and saved gateway can settle an order, including during a pause', async () => {
-  const { s, approve, order } = fixture()
-  await approve()
+  const { s, order } = fixture()
   const o = await order(),
     payment = captured(o)
   const raw = Buffer.from(
@@ -145,8 +190,7 @@ test('Only a matching raw-body signature and saved gateway can settle an order, 
 })
 
 test('Server price is binding. Reject wrong order, amount, currency and signature. Authorisation grants nothing', async (t) => {
-  const { s, approve, order } = fixture()
-  await approve()
+  const { s, order } = fixture()
   const o = await order(),
     payment = captured(o)
   assert.equal(o.amount, 6018)
@@ -177,17 +221,16 @@ test('Server price is binding. Reject wrong order, amount, currency and signatur
   assert.equal(s.subs.length, 1)
 })
 
-test('Cancelled, held or withdrawn late payments create review receipts with no access', async () => {
-  for (const reason of ['cancel', 'withdraw', 'hold']) {
-    const { s, u, approve, bill, order } = fixture()
-    await approve()
+test('Late captures after cancellation, suspension or a terms change are recorded for review', async () => {
+  for (const reason of ['cancel', 'terms', 'hold']) {
+    const { s, u, order } = fixture()
     const o = await order(),
       payment = captured(o)
     if (reason === 'cancel') {
       await apply(s, 'u', 'abandon', { id: o.id })
       settle(s, { ...payment, captured: false, status: 'authorized' }, LIVE)
     }
-    if (reason === 'withdraw') await apply(s, 'owner', 'billingAccess', bill(false))
+    if (reason === 'terms') s.config.terms = 'changed'
     if (reason === 'hold') u.hold = true
     settle(s, payment, LIVE)
     assert.equal(o.status, 'Review required')
@@ -197,8 +240,7 @@ test('Cancelled, held or withdrawn late payments create review receipts with no 
   }
 })
 test('Full refund cancels exactly one term. Duplicate events cannot reactivate it', async () => {
-  const { s, approve, order } = fixture()
-  await approve()
+  const { s, order } = fixture()
   const o = await order(),
     p = captured(o)
   const refund = {
@@ -219,7 +261,7 @@ test('Full refund cancels exactly one term. Duplicate events cannot reactivate i
   assert.equal(snapshot(s, 'owner').metrics.collections, 0)
 })
 test('Preview terms cannot extend a live subscription or count as receipts. Renewals do not overlap', async () => {
-  const { s, approve, order } = fixture()
+  const { s, order } = fixture()
   env.LIVE_GST_PERCENT = '0'
   s.subs.push({
     uid: 'u',
@@ -231,7 +273,6 @@ test('Preview terms cannot extend a live subscription or count as receipts. Rene
     end: '2099-12-31',
   })
   s.payments.push({ id: 'DEMO', uid: 'u', gateway: TEST, test: true, invoice: 'PRV-1', amount: 12345 })
-  await approve()
   const o = await order()
   assert.equal(o.amount, 5100)
   settle(s, captured(o), LIVE)
@@ -245,8 +286,7 @@ test('Preview terms cannot extend a live subscription or count as receipts. Rene
   assert.equal(snapshot(s, 'owner').metrics.collections, 10200)
 })
 test('Shared family fee limit counts another member’s open order and excludes preview charges', async () => {
-  const { s, approve, order } = fixture()
-  await approve()
+  const { s, order } = fixture()
   s.config.limit = 10000
   s.payments.push({
     uid: 'another',
@@ -263,9 +303,8 @@ test('Shared family fee limit counts another member’s open order and excludes 
   assert.equal((await order()).base, 5100)
 })
 
-test('Returning to preview hides live receipts. A family change revokes the release', async () => {
-  const { s, u, approve, order } = fixture()
-  await approve()
+test('Returning to preview hides live receipts. Direct checkout survives a family update', async () => {
+  const { s, u, order } = fixture()
   const o = await order()
   settle(s, captured(o), LIVE)
   env.PAYMENT_MODE = TEST
@@ -277,5 +316,7 @@ test('Returning to preview hides live receipts. A family change revokes the rele
   env.RAZORPAY_KEY_ID = 'rzp_live_FixtureOnly'
   assert.equal(snapshot(s, 'u').payments.length, 1)
   await apply(s, 'owner', 'member', { id: u.id, family: 'Updated' })
-  assert.equal(u.billing, undefined)
+  assert.equal(snapshot(s, 'u').me.canPayLive, true)
+  const next = await order()
+  assert.equal(next.family, 'Updated')
 })

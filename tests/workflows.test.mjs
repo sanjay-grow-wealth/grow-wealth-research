@@ -11,7 +11,7 @@ import {
   createRemote,
   webhook,
   validCheckout,
-  approvedForLive,
+  liveCustomer,
   verifyDetails,
 } from '../lib/server/payments.mjs'
 import { validateSheet, parseSheet } from '../lib/prices.mjs'
@@ -160,7 +160,7 @@ test('month-end arithmetic covers leap February, end of year and IST', () => {
 test('no fake access even if a test subscription is marked active', () => {
   const sub = { start: day(), end: day(), status: 'Active', test: true }
   assert.equal(eligible(sub), false)
-  assert.equal(approvedForLive({ verified: true }, { consent: { verifiedSignature: true } }), false)
+  assert.equal(liveCustomer({ verified: true }, { consent: { verifiedSignature: true } }), false)
   const s = fixture()
   s.calls.push({ audience: ['customer'], status: 'Open', plan: 'cash' })
   s.people.find((x) => x.id === 'customer').kyc = 'Approved'

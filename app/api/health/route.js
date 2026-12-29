@@ -21,7 +21,7 @@ export async function GET() {
       status: 'ok',
       database: 'connected',
       checkout: gateway === 'razorpay_live' ? 'live' : gateway === 'razorpay_test' ? 'sandbox' : 'off',
-      paidAccess: gateway === 'razorpay_live' ? 'restricted' : false,
+      paidAccess: gateway === 'razorpay_live' ? 'after_capture' : false,
     })
   } catch (err) {
     console.error('Health check', err.code || err.name)

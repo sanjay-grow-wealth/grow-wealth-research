@@ -35,7 +35,7 @@ export function Plans() {
           {d.paymentMode === 'razorpay_test' && !d.config.pause
             ? 'Explore checkout in the Razorpay sandbox. No money moves or live research access.'
             : d.paymentMode === LIVE && !d.config.pause
-              ? 'Checkout is available after the desk confirms your enrolment.'
+              ? 'Sign in or create an account to review the total and pay through Razorpay.'
               : 'Contact the desk about your preferred plan.'}
         </p>
       </div>
@@ -189,7 +189,7 @@ export function Checkout({ plan, months }) {
       <Title tag="Research plans" title={plan.name}>
         {enabled
           ? d.paymentMode === LIVE
-            ? 'One-time payment through Razorpay once the desk confirms your enrolment.'
+            ? 'One-time payment through Razorpay. Review the total before you pay.'
             : 'Razorpay sandbox · No charge or live research.'
           : 'Send an enquiry to the research desk.'}
       </Title>
@@ -476,8 +476,7 @@ export function Onboarding() {
   const o = selected ? d.payments?.find((x) => x.id === selected) : pending
   const sub = o && d.subs?.find((s) => s.order === o.id)
   const currentOrder = !o || inGateway(o, d.paymentMode)
-  const waiting = live && !me?.canPayLive
-  const enabled = checkout && !waiting && currentOrder
+  const enabled = checkout && currentOrder
   const blocked = busy || !!phase
   const visible = useRef(null)
   visible.current = { act, refresh }
@@ -694,21 +693,6 @@ export function Onboarding() {
         {(o ? o.test : d.paymentMode === TEST) && (
           <p className="sandboxNote">Razorpay sandbox · No charge or live research.</p>
         )}
-        {waiting && checkout && (!o || o.status === 'Pending') && (
-          <div className="summaryBox" role="status">
-            <strong>Enrolment confirmation needed</strong>
-            <p>
-              The desk must enable checkout for your account. Contact the desk with your account
-              reference {me.id}. Do not send identity documents here.
-            </p>
-            <Link className="textLink" href="/contact">
-              Contact the desk
-            </Link>
-            <button className="btn secondary" onClick={() => refresh()}>
-              Check enrolment status
-            </button>
-          </div>
-        )}
         {o ? (
           <>
             <PriceSummary plan={{ name: o.label }} months={o.months} base={o.base} order={o} />
@@ -774,8 +758,6 @@ export function Onboarding() {
               View orders and receipts
             </Link>
           </>
-        ) : waiting && checkout && valid && !selected ? (
-          <PriceSummary plan={plan} months={q.months} base={q.base} />
         ) : valid && enabled && !selected ? (
           <Form key={q.key + '-' + d.config.terms} onSubmit={() => start(null)}>
             <p>
@@ -785,7 +767,7 @@ export function Onboarding() {
             </p>
             <PriceSummary plan={plan} months={q.months} base={q.base} />
             <Tick name="agree" required>
-              {live && 'I confirm this one-time charge and the terms provided by the desk. '}I accept the{' '}
+              {live && 'I confirm the one-time charge shown above. '}I accept the{' '}
               <Link href="/terms" target="_blank">
                 service terms
               </Link>{' '}
@@ -809,7 +791,9 @@ export function Onboarding() {
             {selected
               ? 'Order unavailable in this account.'
               : !enabled
-                ? 'Checkout is currently closed. Contact the desk for assistance.'
+                ? me.hold
+                  ? 'Your account is on hold. Contact the desk for assistance.'
+                  : 'Checkout is currently closed. Contact the desk for assistance.'
                 : q
                   ? 'Your saved quote changed. Select the plan again to see the current total.'
                   : 'Choose an available plan to see your current price.'}
