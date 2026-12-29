@@ -248,7 +248,13 @@ export default function Workspace({ area, view }) {
           <View key={me.id + view} />
         </main>
         <div className="deskBottom spread">
-          <span>Preview plans · Live research closed</span>
+          <span>
+            {d.paymentMode === 'razorpay_live'
+              ? 'Live billing · Approved clients only'
+              : d.paymentMode === 'razorpay_test'
+                ? 'Preview plans · No charges'
+                : 'Checkout closed'}
+          </span>
           <Link href="/compliance">Investor protection</Link>
         </div>
       </div>
@@ -287,7 +293,11 @@ function Overview() {
     ['leads', d.leads.length, 'Total leads'],
     [
       'customers',
-      new Set(d.subs.filter((s) => currentTerm(s)).map((s) => s.uid)).size,
+      new Set(
+        d.subs
+          .filter((s) => (d.paymentMode !== 'razorpay_live' || s.test === false) && currentTerm(s))
+          .map((s) => s.uid),
+      ).size,
       'Current plan holders',
     ],
     [
@@ -309,10 +319,22 @@ function Overview() {
       'Unfiled records',
     ],
     ['calls', d.calls.filter((x) => x.status === 'Draft').length, 'Drafts'],
-    ['payments', d.payments.filter((x) => x.status === 'Refund requested').length, 'Refund requests'],
+    [
+      'payments',
+      d.payments.filter((x) => x.gateway === d.paymentMode && x.status === 'Refund requested').length,
+      'Refund requests',
+    ],
   ].filter(([k]) => can(k))
   return (
     <>
+      {can('payments') && d.payments.some((o) => o.needsReview && o.status !== 'Refunded') && (
+        <p className="alert" role="status">
+          Payment received without activation.{' '}
+          <Link className="textLink" href="/admin/payments">
+            Review the payment and refund status
+          </Link>
+        </p>
+      )}
       <Stats list={list.slice(0, 4)} />
       <div className="cards2">
         {can('leads') ? (
@@ -335,12 +357,18 @@ function Overview() {
                       ['followups', d.leads.filter((l) => l.status === 'New').length, 'New enquiries'],
                       [
                         'payments',
-                        d.payments.filter((o) => o.status === 'Pending').length,
+                        d.payments.filter((o) => o.gateway === d.paymentMode && o.status === 'Pending')
+                          .length,
                         'Pending payments',
                       ],
                       [
                         'customers',
-                        d.subs.filter((s) => currentTerm(s) && s.end <= offset(7)).length,
+                        d.subs.filter(
+                          (s) =>
+                            (d.paymentMode !== 'razorpay_live' || s.test === false) &&
+                            currentTerm(s) &&
+                            s.end <= offset(7),
+                        ).length,
                         'Expiring soon',
                       ],
                       [
@@ -385,9 +413,11 @@ function Overview() {
 }
 function Subscriber() {
   const { d, me, show } = useApp(),
-    subs = d.subs.filter((s) => currentTerm(s)),
+    subs = d.subs.filter(
+      (s) => (d.paymentMode !== 'razorpay_live' || s.test === false) && currentTerm(s),
+    ),
     pending = d.payments.find(
-      (o) => o.gateway === 'razorpay_test' && ['Pending', 'Authorised', 'Creating'].includes(o.status),
+      (o) => o.gateway === d.paymentMode && ['Pending', 'Authorised', 'Creating'].includes(o.status),
     )
   return (
     <>
@@ -417,7 +447,7 @@ function Subscriber() {
           <h2>{subs[0]?.label || 'Explore programmes'}</h2>
           <p>
             {subs.length
-              ? 'Preview through ' + date(subs[0].end)
+              ? (subs[0].test ? 'Preview through ' : 'Active through ') + date(subs[0].end)
               : 'Compare plans or ask the desk a question.'}
           </p>
         </div>
@@ -457,7 +487,9 @@ function Subscriber() {
         ))}
         {!d.calls.length && (
           <Empty>
-            Preview plans include the dashboard and receipts. Live calls are currently unavailable.
+            {d.paymentMode === 'razorpay_test'
+              ? 'Preview plans include the dashboard and receipts. Live calls are currently unavailable.'
+              : 'No research updates are available for your current subscription.'}
           </Empty>
         )}
       </section>
@@ -718,8 +750,8 @@ function SettingsPanel() {
       <section className="card stack">
         <h2>Launch settings</h2>
         <p>
-          Preview plans never count as revenue. Live payments, verification and paid research are
-          disabled.
+          Only captured live payments count towards collections. Open Subscribers to manage live billing
+          for clients who have completed onboarding.
         </p>
         <Form onSubmit={(p) => act('settings', p)}>
           <Tick name="pause" defaultChecked={d.config.pause}>
@@ -729,7 +761,14 @@ function SettingsPanel() {
         </Form>
         <h3>Service connections</h3>
         <p>Database · MySQL connected</p>
-        <p>Checkout · {d.paymentMode === 'razorpay_test' ? 'Razorpay sandbox' : 'Off'}</p>
+        <p>
+          Checkout ·{' '}
+          {d.paymentMode === 'razorpay_live'
+            ? 'Razorpay Live'
+            : d.paymentMode === 'razorpay_test'
+              ? 'Razorpay sandbox'
+              : 'Off'}
+        </p>
         <p>Webhook secret · {d.webhookConfigured ? 'Configured' : 'Missing'}</p>
         <p>Email · {d.channels?.smtp ? 'Configured' : 'Needs SMTP settings'}</p>
         <p>Browser push · {d.channels?.push ? 'Configured' : 'Needs VAPID keys'}</p>

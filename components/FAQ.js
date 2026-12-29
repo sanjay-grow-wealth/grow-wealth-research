@@ -9,7 +9,7 @@ const faqs = [
   ],
   [
     'How do I receive research updates?',
-    'Account updates appear in My desk. You can also enable browser notifications on a supported device. Paid research delivery is currently closed.',
+    'Account updates appear in My desk. You can also enable browser notifications on a supported device. Research appears in your dashboard when your subscription is active and your account is eligible.',
   ],
   [
     'Do you guarantee profits?',
@@ -25,7 +25,7 @@ const faqs = [
   ],
   [
     'Can I renew or switch plans?',
-    'Use Subscriptions to renew a preview plan or choose another programme. A renewal begins after the current term ends. You will never be charged automatically.',
+    'Use Subscriptions to renew a plan or choose another programme. A renewal begins after the current term ends. You will never be charged automatically.',
   ],
   [
     'How can I verify registration?',

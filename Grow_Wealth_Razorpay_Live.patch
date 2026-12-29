@@ -1,0 +1,2318 @@
+diff --git a/.env.example b/.env.example
+index 9154644..c1a8272 100644
+--- a/.env.example
++++ b/.env.example
+@@ -18,14 +18,18 @@ ADMIN_EMAIL=
+ ADMIN_PASSWORD_HASH=
+ AUTH_SECRET=
+ CRON_SECRET=
+-# Safe launch defaults. No live payments or real KYC.
++# Checkout stays closed until configured. The future KYC provider interface remains disabled.
+ KYC_PROVIDER=disabled
+-# Use razorpay_test with an rzp_test_ key and secret. Keep real keys out of this build.
++# Use razorpay_test with test keys. For razorpay_live follow RAZORPAY_LIVE.md first.
+ PAYMENT_MODE=off
+ RAZORPAY_KEY_ID=
+ RAZORPAY_KEY_SECRET=
+-# Separate secret from the webhook settings in Razorpay. Recommended for missed callbacks.
++# Test webhook only. Keep distinct from the live signing secret.
+ RAZORPAY_WEBHOOK_SECRET=
++# Publish only. Generate a separate high-entropy secret in Live Mode (32+ characters).
++RAZORPAY_LIVE_WEBHOOK_SECRET=
++# Confirm 0 or 18 with the firm before enabling live payments.
++LIVE_GST_PERCENT=
+ # Optional SMTP. Verify this sender with the provider first.
+ SMTP_HOST=
+ SMTP_PORT=587
+diff --git a/GODADDY.md b/GODADDY.md
+index d2c962b..df70f88 100644
+--- a/GODADDY.md
++++ b/GODADDY.md
+@@ -1,5 +1,8 @@
+ # Update growwealthresearch.com
+ 
++> **Live checkout update**
++> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for production payments, approvals, receipts and refunds. It supersedes the sandbox-only payment instructions in this guide.
++
+ Use the existing GoDaddy Node.js application, repository and hosted MySQL database. No DNS change, new domain, second database purchase or SQL import is needed for this update. Only the account owner should enter secrets. The instructions below use the GoDaddy dashboard labels in the supplied screenshots.
+ 
+ ## 1. Keep a rollback point
+diff --git a/OPERATIONS.md b/OPERATIONS.md
+index d6af827..db86a27 100644
+--- a/OPERATIONS.md
++++ b/OPERATIONS.md
+@@ -1,5 +1,8 @@
+ # Operating guide
+ 
++> **Live checkout update**
++> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for production payments, approvals, receipts and refunds. It supersedes the sandbox-only payment instructions in this guide.
++
+ ## Sanjay Gupta's desk
+ 
+ The owner is protected from replacement through the team editor. Individual accounts preserve attribution. The owner can create, disable and reset staff accounts. Changing a staff account invalidates its sessions. Customer accounts cannot promote themselves. Offline references and preview plans grant no research access.
+@@ -52,7 +55,7 @@ Events include new enquiries, case updates, assignments, follow-ups and payment
+ 
+ Background delivery processes small batches after writes. For unattended reminders and backlog processing, schedule a server-side HTTPS POST every five minutes to /api/notifications with the Authorization header set to Bearer followed by a space and the CRON_SECRET. Keep secrets in the scheduler's private environment. If the host does not offer a scheduler, use Launch settings → Run reminders and message queue. This manual option needs a staff member to run it. The endpoint does not accept query-string credentials.
+ 
+-## Payments and subscriptions
++## Sandbox payments and subscriptions
+ 
+ For the exact GoDaddy steps, see [the deployment guide](GODADDY.md). Leave PAYMENT_MODE=off for enquiries. The previous mock setting also closes checkout. Set PAYMENT_MODE=razorpay_test with a matching Test Mode key pair to enable Standard Checkout, then configure the signed webhook for delayed updates. Check that checkout is open under Launch settings. A separate webhook secret protects the endpoint. Preserve it for late events even after pausing checkout.
+ 
+@@ -63,7 +66,7 @@ For the exact GoDaddy steps, see [the deployment guide](GODADDY.md). Leave PAYME
+ 
+ Receipts document sandbox activity. Do not submit them as tax invoices or include sandbox orders in real revenue. Customer and CRM information is written to MySQL even in Test Mode. Use synthetic customer details during trials. For deployment checks and limits, read [TESTS.md](TESTS.md).
+ 
+-## Next phase
++## Original sandbox review checklist
+ 
+ The verification boundary is in lib/server/kyc.mjs. It currently refuses all checks and approvals. Leaving KYC_PROVIDER=disabled keeps this explicit. A new environment value alone cannot validate an investor. The disabled provider must be replaced with an authorised integration. Keep contact, consent, payment and verification states independent.
+ 
+diff --git a/RAZORPAY_LIVE.md b/RAZORPAY_LIVE.md
+new file mode 100644
+index 0000000..e400abc
+--- /dev/null
++++ b/RAZORPAY_LIVE.md
+@@ -0,0 +1,64 @@
++# Grow Wealth Research | Live Razorpay checkout
++
++This update is for the GoDaddy Node.js deployment of Grow Wealth Research 2.1 with the checkout diagnostic in the health route. It uses the current pricing sheet, customer accounts and MySQL records. No SQL import, additional npm package, domain or DNS change is needed. Keep the private environment file out of Git.
++
++## Before you accept money
++
++1. Export the hosted database privately and record the current published commit. Preview and Publish use the same database. Use a disposable local database for destructive testing. Do not issue refunds or publish test calls against production data.
++2. Use the Razorpay merchant account approved for Grow Wealth Research and its domain. Confirm that the settlement account and business name belong to the client. Enable automatic capture for this checkout or have finance capture authorised payments promptly.
++3. Sanjay should review **Website content**, replace pending registration and disclosure text, and verify the displayed terms, prices, tax treatment, complaints information and refund policy. Review existing staff rights, subscriber contact information and family references. Rotate any credentials exposed in screenshots or source control. Use distinct passwords and protect the hosting, email and Razorpay dashboards.
++4. Keep checkout off until the firm has a compliant client onboarding process, signed terms and required records. SEBI requires research analysts to follow KYC procedures for fee-paying clients and obtain required consent before fees or service. The software does not perform identity verification. The billing control records permission to charge after separate onboarding. It cannot substitute for any required checks. Never upload identity documents to this application.
++
++## Configure GoDaddy and Razorpay
++
++In GoDaddy open **My Apps → grow-wealth-research → Settings → Secrets → Publish**. Keep the five provider-managed database entries and the existing account settings. Use the value column without quotes, spaces or a repeated variable name. Do not sync live credentials to Preview. Keep Preview on test credentials or off.
++
++| Publish setting | Value |
++| --- | --- |
++| APP_URL | https://growwealthresearch.com |
++| PAYMENT_MODE | Start with `off`. Switch to `razorpay_live` as the last step. |
++| RAZORPAY_KEY_ID | The client's live ID beginning with `rzp_live_` |
++| RAZORPAY_KEY_SECRET | Matching live API secret from the same merchant account |
++| RAZORPAY_WEBHOOK_SECRET | Existing Test Mode signing secret. Keep it for test retries. |
++| RAZORPAY_LIVE_WEBHOOK_SECRET | A fresh secret used only by this Live Mode webhook |
++| LIVE_GST_PERCENT | Enter `0` or `18` only after the firm confirms which applies. Prices are before tax. Leave off if another rate or inclusive pricing is required. |
++| KYC_PROVIDER | `disabled` |
++
++Generate the new webhook secret once in a private terminal. Store the result privately. These values belong on the server. Do not prefix them with NEXT_PUBLIC.
++
++```powershell
++node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
++```
++
++1. Publish the updated build with payments off and the new Live signing secret present. Check [health](https://growwealthresearch.com/api/health) for a connected database.
++2. In the correct [Razorpay Dashboard](https://dashboard.razorpay.com/) select **Live Mode → Account & Settings → Webhooks → Add New Webhook**. Leave the Test Mode entry in place. Use the same URL below in both modes. Paste the new Live signing secret into the Live webhook's Secret field and configure a monitored alert email.
++
++   ```text
++   https://growwealthresearch.com/api/razorpay/webhook
++   ```
++
++3. Enable `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `refund.created`, `refund.processed` and `refund.failed`. Save and enable it. This URL accepts signed POSTs. Opening it in Chrome makes a GET and cannot test webhook delivery.
++4. After the checks above, set `PAYMENT_MODE=razorpay_live` in **Publish**, save and restart or republish that environment. Health should show `checkout` as `live` and `paidAccess` as `restricted`. This checks local configuration only. It cannot authenticate the merchant, test settlement or confirm the dashboard webhook. If checkout stays off, look for `[GWR checkout]` in Publish runtime logs. If checkout says live but the button is unavailable, check **Launch settings** for a pause, the plan price and the subscriber's access.
++5. Use the published domain for actual onboarding. Test Mode continues to use `PAYMENT_MODE=razorpay_test`, a test API key pair and the original Test Mode signing secret. Keep the Live signing secret stable when rotating API credentials. During any future Live webhook-secret rotation, allow for earlier attempts signed with the previous Live secret. This release accepts one Live secret and one Test secret. Do not repurpose the Test field for a second Live secret.
++
++## Walkthrough for Sanjay and finance
++
++1. A subscriber chooses a plan, registers or signs in. The subscriber can see the fee but cannot pay until the desk releases billing. The owner should confirm the account, phone, family group and completion of the applicable external client checks and agreement.
++2. Open **Super Admin → Subscribers → View**. Set a consistent family reference across family members and click **Update access** if it changes. Reopen the saved record, tick the onboarding confirmation and choose **Enable live billing**. Only Sanjay's owner role has this permission. It does not issue a subscription, create a KYC decision or process a payment.
++3. The subscriber selects **Check enrolment status**, reviews the final one-time amount, accepts the terms and pays in Razorpay Checkout. An old preview selection or a changed price may require choosing the plan again. Reconfirm billing if the phone, family or agreement version changes. The app reserves the base amount against its configured family limit for open orders and counts non-refunded fees over a rolling period. Finance must separately check fees outside this database and the applicable regulatory limits.
++4. Only a verified matching capture activates an eligible plan. The browser callback is verified against Razorpay. The webhook can reconcile a closed browser. Server checks prevent a test event granting live access, and repeated notifications for an already settled order cannot add a second term. A renewal follows the previous live term of the same plan. No automatic debit occurs.
++5. Check **Payments** for the saved INR amount, order and payment references and the RCPT receipt. Match the first authorised real transaction to the Razorpay dashboard, confirm webhook delivery received a 2xx response and check for one subscription and one receipt. Check settlement separately. The PDF acknowledges payment. Arrange any required tax invoice separately.
++6. A failed attempt can be retried. For a pending or authorised charge, check the saved order before repeating payment. A late capture after cancellation, suspension or a changed billing approval can produce **Review required**. The receipt is retained without granting access. Reconcile and refund as appropriate. Do not ask the customer to pay twice.
++7. The subscriber can request a refund. The owner or finance user reviews the order and confirms **Refund via Razorpay**. This sends real money in Live Mode. A processed full refund cancels its matching term. Check a pending refund before trying again. The app supports full refunds. Reconcile external partial refunds, disputes, adjustments and chargebacks separately. Never treat a support request as a completed refund.
++8. **Withdraw live billing** blocks new charges and dashboard research for the subscriber. It does not refund money. Published research appears in the authenticated dashboard for eligible recipients. External research alerts remain disabled. The provider interface in `lib/server/kyc.mjs` remains available for future integration. Installing and validating a provider will require additional code.
++
++## Pausing safely
++
++For a temporary stop, use **Launch settings → Pause checkout and internal publishing**. For an environment shutdown, set PAYMENT_MODE to `off` and restart Publish. Keep the Live webhook and its secret active to reconcile in-flight captures and refunds. Existing paid terms are retained. Keep the current database and payment records. Reconcile open transactions before any rollback to older sandbox code.
++
++## Reference material
++
++- [Razorpay Standard Checkout and capture checks](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/)
++- [Razorpay webhook setup](https://razorpay.com/docs/webhooks/setup-edit-payments/)
++- [Razorpay signatures and retries](https://razorpay.com/docs/webhooks/validate-test/)
++- [SEBI Master Circular for Research Analysts, sections 1.12 and 1.13](https://www.sebi.gov.in/sebi_data/attachdocs/feb-2026/1770375507051.pdf)
+diff --git a/README.md b/README.md
+index 81f6593..caaeae2 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,8 @@
+ # Grow Wealth Research 2.1
+ 
++> **Live checkout update**
++> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for production payments, approvals, receipts and refunds. It supersedes the sandbox-only payment instructions in this guide.
++
+ **Start with [GODADDY.md](GODADDY.md)** to update the existing application. [CHANGES.md](CHANGES.md) lists every changed file and its dependencies. [OPERATIONS.md](OPERATIONS.md) covers permissions, pricing and ongoing tasks. [TESTS.md](TESTS.md) covers verification.
+ 
+ This project uses Next.js App Router, React, JavaScript, CSS, self-hosted fonts, Material UI and MySQL-compatible InnoDB storage. Keep the client logo and the existing domain. The supplied source contains no active credentials or customer database.
+@@ -8,12 +11,12 @@ This project uses Next.js App Router, React, JavaScript, CSS, self-hosted fonts,
+ 
+ 1. At /pricing the visitor selects a programme and a one, three or six month term. Pay Now opens the quote. Visitors can also request a callback. Enquiries enter the CRM with follow-up permission.
+ 2. The visitor creates an account or signs in with an existing one. Registration creates a customer and an authenticated session immediately. The chosen plan follows the customer to /onboarding. A failed payment never requires a second account.
+-3. The customer reviews the total and accepts the service terms. The server verifies availability, price, terms version and account state, reserves an order and requests a Razorpay order in INR paise. Checkout loads on demand. Card and UPI details belong in Razorpay's own window.
+-4. The server verifies the returned signature, saved order reference, retrieved payment, currency, amount and capture. Signed webhooks can settle the same order independently. One confirmed capture produces a preview subscription, dates in Indian time, one branded PDF receipt reference and inbox updates. A matching consented lead gets an activity note. Customer registrations appear in Subscribers without a marketing opt-in.
++3. In Live Mode, Sanjay first enables billing for an externally onboarded client in Subscribers. The customer reviews the total and accepts the service terms. The server verifies availability, price, terms version and account state, reserves an order and requests a Razorpay order in INR paise. Checkout loads on demand. Card and UPI details belong in Razorpay's own window.
++4. The server verifies the returned signature, saved order reference, retrieved payment, currency, amount and capture. Signed webhooks can settle the same order independently. An eligible captured order produces one subscription in its own environment, dates in Indian time, one branded PDF receipt reference and inbox updates. A matching consented lead gets an activity note. Customer registrations appear in Subscribers without a marketing opt-in.
+ 5. The customer can view the dashboard, download the receipt again, request a refund, renew, raise a complaint or update the profile. The same-plan renewal starts after the last active term. Closing checkout preserves the order. Failed payments allow another attempt. An authorisation awaits capture. No subscription starts from a browser success flag.
+-6. Sanjay and finance staff can reconcile payment records, request full refunds via Razorpay and inspect their status. A processed refund cancels its corresponding preview term. Historical external references remain internal finance notes.
++6. Sanjay and finance staff can reconcile payment records, request full refunds via Razorpay and inspect their status. A processed full refund cancels its corresponding term. Historical external references remain internal finance notes.
+ 
+-**This release is for sandbox checkout and operational review.** The Razorpay window can display its own Test Mode labels. No real funds move. No KYC documents are requested, and no live research access, real SMS, automatic renewal, tax invoice or regulatory filing is enabled. Changing to live keys cannot bypass these limits. Public copy, registered details, pricing, privacy and accessibility still require appropriate review.
++Live Mode moves real funds. Test Mode grants preview terms only. The website does not collect KYC documents, automatically renew subscriptions or issue GST tax invoices. Check the current agreement, registration details, fee limits, pricing and compliance requirements before enabling Live Mode.
+ 
+ ## Local development
+ 
+diff --git a/app/api/desk/route.js b/app/api/desk/route.js
+index fb09352..a353b4e 100644
+--- a/app/api/desk/route.js
++++ b/app/api/desk/route.js
+@@ -27,7 +27,7 @@ async function read(sid) {
+     const data = snapshot(s, sid)
+     if (data.me) {
+       data.channels = capabilities()
+-      if (mode() === 'razorpay_test') data.checkoutKey = process.env.RAZORPAY_KEY_ID
++      if (mode() !== 'off' && data.me.role === 'customer') data.checkoutKey = process.env.RAZORPAY_KEY_ID
+     }
+     return data
+   })
+@@ -79,6 +79,7 @@ const subsets = {
+   ledger: ['people', 'ledger'],
+   website: ['people'],
+   settings: ['people'],
++  billingAccess: ['people', 'templates'],
+   staff: ['people', 'leads'],
+   lead: ['people', 'leads', 'templates'],
+   import: ['people', 'leads'],
+diff --git a/app/api/health/route.js b/app/api/health/route.js
+index 9c95047..e4e2b87 100644
+--- a/app/api/health/route.js
++++ b/app/api/health/route.js
+@@ -1,4 +1,4 @@
+-import { mode } from '../../../lib/server/payments.mjs'
++import { mode, checkoutIssue } from '../../../lib/server/payments.mjs'
+ import { ready, inTransaction } from '../../../lib/server/database.mjs'
+ import { reply } from '../../../lib/server/http.mjs'
+ export const dynamic = 'force-dynamic'
+@@ -8,29 +8,20 @@ function logDisabledCheckout() {
+   const now = Date.now()
+   if (now < nextLogAt) return
+   nextLogAt = now + 60_000
+-  const env = process.env
+-  const problems = []
+-  if (!env.PAYMENT_MODE?.trim()) problems.push('PAYMENT_MODE missing or blank')
+-  else if (env.PAYMENT_MODE !== 'razorpay_test')
+-    problems.push('PAYMENT_MODE must be exactly razorpay_test for sandbox checkout')
+-  if (!env.RAZORPAY_KEY_ID?.trim()) problems.push('RAZORPAY_KEY_ID missing or blank')
+-  else if (!/^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID))
+-    problems.push('RAZORPAY_KEY_ID does not match the expected Test Mode format')
+-  if (!env.RAZORPAY_KEY_SECRET?.trim()) problems.push('RAZORPAY_KEY_SECRET missing or blank')
+-  console.warn('[GWR checkout]', problems.join(' | ') || 'Review the server checkout mode rules')
++  console.warn('[GWR checkout]', checkoutIssue())
+ }
+ 
+ export async function GET() {
+   try {
+     await ready()
+     await inTransaction((c) => c.query('SELECT id FROM gwr_meta WHERE id=1'))
+-    const sandbox = mode() === 'razorpay_test'
+-    if (!sandbox) logDisabledCheckout()
++    const gateway = mode()
++    if (gateway === 'off' && process.env.PAYMENT_MODE !== 'off') logDisabledCheckout()
+     return reply({
+       status: 'ok',
+       database: 'connected',
+-      checkout: sandbox ? 'sandbox' : 'off',
+-      paidAccess: false,
++      checkout: gateway === 'razorpay_live' ? 'live' : gateway === 'razorpay_test' ? 'sandbox' : 'off',
++      paidAccess: gateway === 'razorpay_live' ? 'restricted' : false,
+     })
+   } catch (err) {
+     console.error('Health check', err.code || err.name)
+diff --git a/app/api/razorpay/webhook/route.js b/app/api/razorpay/webhook/route.js
+index c1a0ab3..11adbac 100644
+--- a/app/api/razorpay/webhook/route.js
++++ b/app/api/razorpay/webhook/route.js
+@@ -1,17 +1,20 @@
+ import { after } from 'next/server'
+ import { ready, inTransaction, loadState, save } from '../../../../lib/server/database.mjs'
+-import { webhook } from '../../../../lib/server/payments.mjs'
++import { signedEvent } from '../../../../lib/server/payments.mjs'
+ import { settle } from '../../../../lib/engine.mjs'
+ import { deliver } from '../../../../lib/server/notifications.mjs'
+ import { body, reply, failure } from '../../../../lib/server/http.mjs'
+ export async function POST(req) {
+   try {
+-    const payment = webhook(await body(req, 120000), req.headers.get('x-razorpay-signature'))
++    const { gateway, entity: payment } = signedEvent(
++      await body(req, 120000),
++      req.headers.get('x-razorpay-signature'),
++    )
+     if (!payment) return reply({ ok: true })
+     await ready()
+     const changed = await inTransaction(async (c) => {
+       const s = await loadState(c, '', true, '', ['payments', 'people', 'templates', 'subs', 'leads'])
+-      if (!settle(s, payment)) return false
++      if (!settle(s, payment, gateway)) return false
+       await save(c, s)
+       return true
+     })
+diff --git a/components/Billing.js b/components/Billing.js
+index 6a37251..631469b 100644
+--- a/components/Billing.js
++++ b/components/Billing.js
+@@ -3,7 +3,7 @@ import { useState } from 'react'
+ import Link from 'next/link'
+ import { Download, Plus } from 'lucide-react'
+ import { useApp, Field, Form, Title, Submit, Tick, Badge, Confirm, Empty } from './Shared'
+-import { day, date, money, periods, tax } from '../lib/catalog.mjs'
++import { day, date, money, periods, tax, isGateway, inGateway } from '../lib/catalog.mjs'
+ import { Table, Detail, button, col, tag, when } from './Tables'
+ import { Checkout } from './Subscribe'
+ import { parseSheet } from '../lib/prices.mjs'
+@@ -86,17 +86,26 @@ function Order({ id }) {
+       </div>
+     )
+   const s = d.subs.find((x) => x.order === o.id)
+-  const gateway = o.gateway === 'razorpay_test'
++  const gateway = isGateway(o.gateway),
++    current = inGateway(o, d.paymentMode)
+   return (
+     <div className="stack">
+       <Title tag={o.id + ' · ' + o.status} title={o.label}>
+         {o.customer} · {periods[o.months]}
+       </Title>
++      {o.needsReview && o.status !== 'Refunded' && (
++        <p className="alert">
++          Funds received without activation. Do not pay again.{' '}
++          {client
++            ? 'Contact the desk for a refund.'
++            : 'Review the changed order and refund this payment.'}
++        </p>
++      )}
+       {o.test && <p className="sandboxNote">Preview record · No funds collected.</p>}
+       <Detail
+         pairs={[
+           ['Fee', money(o.base)],
+-          ['Illustrative GST', money(tax(o.base))],
++          [o.test ? 'Illustrative GST' : 'GST', money(tax(o.base, o.gstPercent))],
+           ['Total', money(o.amount)],
+           ['Method', gateway ? o.mode.replace(/ test$/i, '') : 'Archived'],
+           ['Order reference', gateway ? o.ref || '—' : '—'],
+@@ -120,29 +129,25 @@ function Order({ id }) {
+           Download receipt
+         </button>
+       )}
+-      {gateway && client && !o.invoice && (
++      {current && client && !o.invoice && (
+         <Link className="btn" href={'/onboarding?order=' + o.id}>
+           View checkout
+         </Link>
+       )}
+-      {gateway &&
+-        o.ref &&
+-        d.paymentMode === 'razorpay_test' &&
+-        (!o.invoice || o.status === 'Refund pending') && (
+-          <button
+-            className="btn secondary"
+-            disabled={busy}
+-            onClick={() => act('checkOrder', { id }, { keep: true })}
+-          >
+-            Check status
+-          </button>
+-        )}
+-      {gateway &&
++      {gateway && o.ref && current && (!o.invoice || o.status === 'Refund pending') && (
++        <button
++          className="btn secondary"
++          disabled={busy}
++          onClick={() => act('checkOrder', { id }, { keep: true })}
++        >
++          Check status
++        </button>
++      )}
++      {current &&
+         o.invoice &&
+         (client
+           ? o.status === 'Paid'
+-          : ['Paid', 'Refund requested', 'Refund failed'].includes(o.status) &&
+-            d.paymentMode === 'razorpay_test') && (
++          : ['Paid', 'Refund requested', 'Refund failed', 'Review required'].includes(o.status)) && (
+           <button
+             className="btn secondary"
+             disabled={busy}
+@@ -157,7 +162,9 @@ function Order({ id }) {
+                     ' · ' +
+                     (client
+                       ? 'The desk will review this request.'
+-                      : 'Razorpay will process a sandbox refund. This preview term will close on confirmation.')
++                      : !o.test
++                        ? 'This will return real funds to the customer and cancel the associated subscription after confirmation.'
++                        : 'Razorpay will process a sandbox refund. This preview term will close on confirmation.')
+                   }
+                   accept={client ? 'Send request' : 'Confirm refund'}
+                   onYes={() => act(client ? 'cancel' : 'refund', { id, agree: true })}
+@@ -180,6 +187,19 @@ export function Payments() {
+       rows={d.payments}
+       cols={[
+         col('Order', 'id'),
++        ...(staff
++          ? [
++              col('Environment', (o) =>
++                o.internal
++                  ? 'External'
++                  : o.test
++                    ? 'Preview'
++                    : inGateway(o, 'razorpay_live')
++                      ? 'Live'
++                      : 'Archived',
++              ),
++            ]
++          : []),
+         tag(),
+         col('Amount (INR)', 'amount', (x, v) => money(v)),
+         ...(staff ? [col('Subscriber', 'customer', null, true)] : []),
+@@ -187,11 +207,7 @@ export function Payments() {
+         col(
+           'Method',
+           (o) =>
+-            o.internal
+-              ? o.mode
+-              : o.gateway === 'razorpay_test'
+-                ? o.mode.replace(/ test$/i, '')
+-                : 'Archived',
++            o.internal ? o.mode : isGateway(o.gateway) ? o.mode.replace(/ test$/i, '') : 'Archived',
+           null,
+           true,
+         ),
+@@ -199,14 +215,16 @@ export function Payments() {
+         col('Receipt', 'invoice'),
+         col(
+           'Reference',
+-          (o) => o.externalRef || o.providerPayment || (o.gateway === 'razorpay_test' ? o.ref : '—'),
++          (o) => o.externalRef || o.providerPayment || (isGateway(o.gateway) ? o.ref : '—'),
+         ),
+         col('Refund (INR)', 'refund'),
+         col('Term ends', (o) => date(o.end || d.subs.find((s) => s.order === o.id)?.end)),
+       ]}
+       action={(o) => button(o.invoice ? 'Receipt' : 'Review', () => show(<Order id={o.id} />))}
+     >
+-      <span className="fine">Preview and reference records are excluded from collections.</span>
++      {staff && (
++        <span className="fine">Preview and reference records are excluded from collections.</span>
++      )}
+       {staff && (
+         <button className="btn small" onClick={() => show(<ReferenceForm />)}>
+           <Plus />
+@@ -254,7 +272,7 @@ export function Subscriptions() {
+                   View receipt
+                 </button>
+               )}
+-              {!!months && !me.hold && !d.config.pause && d.paymentMode === 'razorpay_test' && (
++              {!!months && !me.hold && !d.config.pause && inGateway(o, d.paymentMode) && (
+                 <button
+                   className="btn small"
+                   onClick={() => show(<Checkout plan={item} months={months} />)}
+diff --git a/components/Crm.js b/components/Crm.js
+index f2942b9..88993af 100644
+--- a/components/Crm.js
++++ b/components/Crm.js
+@@ -252,9 +252,16 @@ function VerificationLog({ u }) {
+     </div>
+   )
+ }
++const releasedFor = (u, d) =>
++  !!u.billing?.by &&
++  u.billing.family === u.family &&
++  u.billing.phone === u.phone &&
++  u.billing.terms === d.config.terms
+ function Customer({ user: u, review }) {
+   const { act, d, me } = useApp(),
+-    subs = d.subs.filter((x) => x.uid === u.id)
++    subs = d.subs.filter(
++      (x) => x.uid === u.id && (d.paymentMode !== 'razorpay_live' || x.test === false),
++    )
+   return (
+     <div className="roomy stack">
+       <Title tag={u.id + ' · Subscriber'} title={u.name}>
+@@ -276,7 +283,7 @@ function Customer({ user: u, review }) {
+               ? 'On hold'
+               : subs.some((x) => x.test && currentTerm(x))
+                 ? 'Preview only'
+-                : subs.some((x) => eligible(x)) && u.kyc === 'Approved'
++                : subs.some((x) => eligible(x)) && releasedFor(u, d)
+                   ? 'Enabled'
+                   : 'No entitlement',
+           ],
+@@ -307,13 +314,52 @@ function Customer({ user: u, review }) {
+           <Submit>Update access</Submit>
+         </Form>
+       )}
++      {!review && me.role === 'owner' && d.paymentMode === 'razorpay_live' && (
++        <Form
++          key={u.id + (u.billing?.at || '')}
++          onSubmit={(p) =>
++            act('billingAccess', {
++              id: u.id,
++              terms: d.config.terms,
++              family: u.family,
++              phone: u.phone,
++              previous: u.billing?.at || '',
++              enable: !releasedFor(u, d),
++              confirm: p.confirm === 'on',
++            })
++          }
++        >
++          <h3>Live billing</h3>
++          {releasedFor(u, d) ? (
++            <p>
++              Enabled on {date(u.billing.at, true)} IST. Withdrawing permission also stops dashboard
++              research access. It does not issue a refund.
++            </p>
++          ) : (
++            <>
++              <p>
++                Changing the family clears billing permission. Save changes first and confirm the client
++                and agreement in the firm's records before allowing payment.
++              </p>
++              <Tick name="confirm" required>
++                I have confirmed this client's identity, completed onboarding and agreement to terms v
++                {d.config.terms} in our external records.
++              </Tick>
++            </>
++          )}
++          <Submit disabled={!releasedFor(u, d) && !!u.hold}>
++            {releasedFor(u, d) ? 'Withdraw live billing' : 'Enable live billing'}
++          </Submit>
++        </Form>
++      )}
+     </div>
+   )
+ }
+ export function Customers({ review = false }) {
+   const { d, show } = useApp()
+   const [renew, set] = useState(false)
+-  const plans = (u) => d.subs.filter((x) => x.uid === u.id)
++  const plans = (u) =>
++    d.subs.filter((x) => x.uid === u.id && (d.paymentMode !== 'razorpay_live' || x.test === false))
+   const rows = d.people
+     .filter(
+       (x) =>
+@@ -343,7 +389,7 @@ export function Customers({ review = false }) {
+                     ? 'On hold'
+                     : plans(u).some((s) => s.test && currentTerm(s))
+                       ? 'Preview only'
+-                      : plans(u).some((s) => eligible(s))
++                      : plans(u).some((s) => eligible(s)) && releasedFor(u, d)
+                         ? 'Active'
+                         : plans(u).some((s) => s.status === 'Expired')
+                           ? 'Expired'
+@@ -351,6 +397,13 @@ export function Customers({ review = false }) {
+                 null,
+                 true,
+               ),
++              ...(d.paymentMode === 'razorpay_live'
++                ? [
++                    col('Live billing', (u) =>
++                      u.hold ? 'On hold' : releasedFor(u, d) ? 'Enabled' : 'Awaiting review',
++                    ),
++                  ]
++                : []),
+               col('Services', (u) =>
+                 plans(u)
+                   .map((s) => s.label)
+diff --git a/components/FAQ.js b/components/FAQ.js
+index c85588f..99a1cde 100644
+--- a/components/FAQ.js
++++ b/components/FAQ.js
+@@ -9,7 +9,7 @@ const faqs = [
+   ],
+   [
+     'How do I receive research updates?',
+-    'Account updates appear in My desk. You can also enable browser notifications on a supported device. Paid research delivery is currently closed.',
++    'Account updates appear in My desk. You can also enable browser notifications on a supported device. Research appears in your dashboard when your subscription is active and your account is eligible.',
+   ],
+   [
+     'Do you guarantee profits?',
+@@ -25,7 +25,7 @@ const faqs = [
+   ],
+   [
+     'Can I renew or switch plans?',
+-    'Use Subscriptions to renew a preview plan or choose another programme. A renewal begins after the current term ends. You will never be charged automatically.',
++    'Use Subscriptions to renew a plan or choose another programme. A renewal begins after the current term ends. You will never be charged automatically.',
+   ],
+   [
+     'How can I verify registration?',
+diff --git a/components/Files.js b/components/Files.js
+index 48feeac..d1aaa8b 100644
+--- a/components/Files.js
++++ b/components/Files.js
+@@ -1,4 +1,4 @@
+-import { brand, day, date, money, tax, disclaimer } from '../lib/catalog.mjs'
++import { brand, day, date, money, tax, disclaimer, LIVE, inGateway, isGateway } from '../lib/catalog.mjs'
+ 
+ function download(blob, name) {
+   const a = document.createElement('a'),
+@@ -110,7 +110,9 @@ export async function pdf(name, title, sections) {
+       day() +
+         (title.startsWith('Preview receipt')
+           ? '    |    SANDBOX RECEIPT    |    Page '
+-          : '    |    INTERNAL COPY    |    Access controlled    |    Page ') +
++          : title.startsWith('Payment receipt')
++            ? '    |    PAYMENT RECEIPT    |    Page '
++            : '    |    INTERNAL COPY    |    Access controlled    |    Page ') +
+         doc.getPageCount(),
+       9,
+     )
+@@ -139,7 +141,9 @@ export async function pdf(name, title, sections) {
+   download(new Blob([await doc.save()], { type: 'application/pdf' }), name + '.pdf')
+ }
+ export function invoice(o, s, config) {
+-  return pdf(o.invoice, 'Preview receipt   /   ' + o.invoice, [
++  const live = inGateway(o, LIVE)
++  config = o.issuer || config
++  return pdf(o.invoice, (live ? 'Payment receipt   /   ' : 'Preview receipt   /   ') + o.invoice, [
+     [
+       'Issued by ' + brand + ' / ' + config.proprietor,
+       config.address,
+@@ -152,25 +156,35 @@ export function invoice(o, s, config) {
+       'Order ' +
+         o.id +
+         '   /   ' +
+-        (o.gateway === 'razorpay_test' ? o.mode.replace(/ test$/i, '') : 'Archived') +
++        (isGateway(o.gateway) ? o.mode.replace(/ test$/i, '') : 'Archived') +
+         '   /   ' +
+-        (o.gateway === 'razorpay_test' ? o.ref : '—'),
++        (isGateway(o.gateway) ? o.ref : '—'),
+       'Payment reference ' + (o.providerPayment || '—'),
+     ],
+     [
+       o.label,
+       o.months +
+         '-month term   /   ' +
+-        (s?.start && s?.end ? date(s.start) + ' to ' + date(s.end) : 'Archived order.'),
++        (s?.start && s?.end
++          ? date(s.start) + ' to ' + date(s.end)
++          : o.needsReview
++            ? 'No subscription granted.'
++            : 'Archived order.'),
+       'Terms v' + o.consent.terms + ' accepted ' + date(o.consent.at, true) + ' IST',
+     ],
+     [
+       'Research fee     ' + money(o.base),
+-      'Illustrative GST (18%)    ' + money(tax(o.base)),
+-      'Preview total    ' + money(o.amount),
++      (live ? 'GST (' + o.gstPercent + '%)    ' : 'Illustrative GST (18%)    ') +
++        money(tax(o.base, o.gstPercent)),
++      (live ? 'Amount received    ' : 'Preview total    ') + money(o.amount),
+       'Status    ' + o.status + (o.refund != null ? '    /    Refund ' + money(o.refund) : ''),
+     ],
+-    ['Sandbox receipt. No funds collected. No tax credit or entitlement to live research.', disclaimer],
++    [
++      live
++        ? 'Payment acknowledgement only. Contact the desk for the applicable tax invoice.'
++        : 'Sandbox receipt. No funds collected. No tax credit or entitlement to live research.',
++      disclaimer,
++    ],
+   ])
+ }
+ export function researchPDF(calls, plans) {
+diff --git a/components/Policies.js b/components/Policies.js
+index 4a67c19..c155678 100644
+--- a/components/Policies.js
++++ b/components/Policies.js
+@@ -187,8 +187,8 @@ export function Compliance() {
+               </p>
+               <p>
+                 Actual due diligence, retention, monitoring and reporting procedures must be approved by
+-                the operating firm. KYC is currently closed. Please do not send identity documents by
+-                email or WhatsApp.
++                the operating firm. Identity documents are not collected on this website. Please do not
++                send identity documents by email or WhatsApp.
+               </p>
+             </>,
+           ].map((x, i) => (
+@@ -207,13 +207,13 @@ const policies = {
+   privacy: [
+     'Privacy notice',
+     'We collect the contact information you submit to manage enquiries, accounts, case correspondence and service preferences. Do not upload identity documents or payment information.',
+-    'Opening checkout shares your name, email, phone number and order details with Razorpay for processing. Use sample payment details only. We retain the payment reference and status, never your card number or PIN.',
++    'Opening checkout shares your name, email, phone number and order details with Razorpay for processing. In Live Mode, completing checkout charges the amount shown. We retain the payment reference and status, never your card number or PIN.',
+     'Access is limited by staff role. We use a session cookie for sign-in and browser storage for theme and risk notice preferences. MySQL holds business records, including consent and activity history. Applicable legal and dispute obligations may require retention after an account closes.',
+     'Email and optional browser push use external providers when enabled. WhatsApp opens a separate service. You can disable alerts in your profile. Contact the desk to correct your data, withdraw contact permission or raise a privacy concern.',
+   ],
+   refund: [
+     'Cancellation and refunds',
+-    'Razorpay sandbox orders create preview terms. No funds move. To cancel, open Payments & receipts, select the receipt and request a refund. When Razorpay confirms the sandbox refund, the corresponding preview term ends.',
++    'To request a refund for review, open Payments & receipts and select the receipt. A confirmed full refund ends the corresponding subscription. Contact the desk for other adjustments. Sandbox transactions do not move funds.',
+     'If you receive an unexpected payment request, do not pay. Contact the desk using its published details and retain the reference number.',
+   ],
+   terms: ['Service terms', ...standardTerms],
+diff --git a/components/Research.js b/components/Research.js
+index cbe4561..1ae3de9 100644
+--- a/components/Research.js
++++ b/components/Research.js
+@@ -45,7 +45,9 @@ function EditCall({ call: c = {} }) {
+         tag={editor ? c.id + ' · v' + c.version : 'Research desk'}
+         title={correction ? 'Correct a live call' : editor ? 'Edit draft' : 'New research call'}
+       >
+-        Internal register only. Research distribution is locked pending KYC and approval.
++        {d.paymentMode === 'razorpay_live'
++          ? 'Published research appears only in eligible subscribers’ dashboards. Research alerts by email and SMS are disabled.'
++          : 'Internal register. New calls do not go to subscribers in this mode.'}
+       </Title>
+       <div hidden={!!preview}>
+         <Form
+@@ -159,7 +161,7 @@ function EditCall({ call: c = {} }) {
+         <div className="stack">
+           <div className="summaryBox">
+             <small>
+-              Subscriber preview ·{' '}
++              Template preview ·{' '}
+               {['SMS', 'Email', 'Push']
+                 .filter((k) => preview[k] && template?.[k.toLowerCase()])
+                 .join(' / ') || 'No enabled channel'}
+@@ -179,8 +181,9 @@ function EditCall({ call: c = {} }) {
+           />
+           <p>{preview.note}</p>
+           <p className="fine">
+-            Only cleared subscribers with active access qualify. Preferences apply to each delivery
+-            channel.
++            {d.paymentMode === 'razorpay_live'
++              ? 'Only eligible subscribers with an active plan can see this update.'
++              : 'Subscribers will not receive this publication.'}
+           </p>
+           <div className="actions">
+             <button className="btn" onClick={() => act('call', preview)}>
+diff --git a/components/Shared.js b/components/Shared.js
+index 4492f2a..db331b8 100644
+--- a/components/Shared.js
++++ b/components/Shared.js
+@@ -287,7 +287,8 @@ function Notice() {
+         </p>
+         <p>
+           <strong>Keep your account secure.</strong> Never share a trading password, OTP or bank details.
+-          Only preview plans are available. No money or identity documents are collected.
++          We do not collect identity documents on this website. Check the payment mode and amount before
++          paying.
+         </p>
+       </div>
+       <button
+diff --git a/components/Site.js b/components/Site.js
+index 08bc353..bc4a4b6 100644
+--- a/components/Site.js
++++ b/components/Site.js
+@@ -77,7 +77,9 @@ export default function Site({ page }) {
+                 ·{' '}
+                 {d.paymentMode === 'razorpay_test' && !c.pause
+                   ? 'Preview plans available'
+-                  : 'Contact the research desk'}
++                  : d.paymentMode === 'razorpay_live' && !c.pause
++                    ? 'Checkout for approved clients'
++                    : 'Contact the research desk'}
+               </span>
+             </span>
+             <div className="row">
+@@ -330,7 +332,7 @@ function Home() {
+                 <br />
+                 your dashboard.
+               </h2>
+-              <p>Follow a plan from selection to receipt. Live research is currently closed.</p>
++              <p>Follow a plan from selection to receipt.</p>
+               <Link href="/signup" className="textLink">
+                 Create an account <ArrowRight />
+               </Link>
+@@ -344,7 +346,7 @@ function Home() {
+                 ],
+                 [
+                   'Review the total',
+-                  'Accept the terms and open Razorpay when checkout is available. Sandbox payments move no money.',
++                  'Review the fee, accept the terms and open Razorpay when checkout is available.',
+                 ],
+                 [
+                   'Open your dashboard',
+@@ -796,7 +798,8 @@ function Footer() {
+           </div>
+         </div>
+         <div className="footRisk">
+-          {disclaimer} We do not accept funds or provide paid research during pre-launch.
++          {disclaimer} Use only the official checkout in your account. Never share passwords or payment
++          codes.
+         </div>
+         <div className="spread footEnd">
+           <span>© 2026 Grow Wealth Research</span>
+diff --git a/components/Subscribe.js b/components/Subscribe.js
+index 8850ca3..ae93205 100644
+--- a/components/Subscribe.js
++++ b/components/Subscribe.js
+@@ -12,7 +12,7 @@ import {
+   ArrowLeft,
+ } from 'lucide-react'
+ import { useApp, Field, Form, Submit, Tick, Title, useContact } from './Shared'
+-import { money, total, tax, periods, date } from '../lib/catalog.mjs'
++import { money, total, tax, periods, date, LIVE, TEST, isGateway, inGateway } from '../lib/catalog.mjs'
+ export function Plans() {
+   const { d, show } = useApp()
+   const [filter, set] = useState('All'),
+@@ -34,7 +34,9 @@ export function Plans() {
+           Fixed fees and no profit sharing.{' '}
+           {d.paymentMode === 'razorpay_test' && !d.config.pause
+             ? 'Explore checkout in the Razorpay sandbox. No money moves or live research access.'
+-            : 'Contact the desk about your preferred plan.'}
++            : d.paymentMode === LIVE && !d.config.pause
++              ? 'Checkout is available after the desk confirms your enrolment.'
++              : 'Contact the desk about your preferred plan.'}
+         </p>
+       </div>
+       <div className="spread filterbar">
+@@ -69,7 +71,12 @@ export function Plans() {
+                   <small>
+                     {' '}
+                     / {duration} {duration === 1 ? 'month' : 'months'}
+-                    <br />+ 18% illustrative GST
++                    <br />
++                    {d.paymentMode === LIVE
++                      ? d.gstPercent
++                        ? '+ ' + d.gstPercent + '% GST'
++                        : 'No GST added'
++                      : '+ 18% illustrative GST'}
+                   </small>
+                 </>
+               ) : (
+@@ -128,7 +135,10 @@ export function Plans() {
+     </div>
+   )
+ }
+-function PriceSummary({ plan, months, base = plan.prices[months] }) {
++function PriceSummary({ plan, months, base = plan.prices[months], order }) {
++  const { d } = useApp()
++  const live = (order?.gateway || d.paymentMode) === LIVE
++  const rate = order ? (order.gstPercent ?? 18) : (d.gstPercent ?? 18)
+   return (
+     <div className="summaryBox">
+       <div className="spread">
+@@ -142,12 +152,12 @@ function PriceSummary({ plan, months, base = plan.prices[months] }) {
+         <span>{money(base)}</span>
+       </div>
+       <div className="spread">
+-        <span>Illustrative GST (18%)</span>
+-        <span>{money(tax(base))}</span>
++        <span>{live ? (rate ? 'GST (' + rate + '%)' : 'GST added') : 'Illustrative GST (18%)'}</span>
++        <span>{money(tax(base, rate))}</span>
+       </div>
+       <div className="spread">
+         <strong>Total</strong>
+-        <strong>{money(total(base))}</strong>
++        <strong>{money(order?.amount ?? total(base, rate))}</strong>
+       </div>
+     </div>
+   )
+@@ -161,7 +171,7 @@ export function Checkout({ plan, months }) {
+     fields = useContact()
+   const [saved, set] = useState('')
+   const customer = me?.role === 'customer'
+-  const enabled = d.paymentMode === 'razorpay_test' && !d.config.pause
++  const enabled = isGateway(d.paymentMode) && !d.config.pause
+   const suffix = planQuery(plan.id, duration)
+   if (saved)
+     return (
+@@ -178,7 +188,9 @@ export function Checkout({ plan, months }) {
+     <div className="stack checkoutPanel">
+       <Title tag="Research plans" title={plan.name}>
+         {enabled
+-          ? 'Razorpay sandbox · No charge or live research.'
++          ? d.paymentMode === LIVE
++            ? 'One-time payment through Razorpay once the desk confirms your enrolment.'
++            : 'Razorpay sandbox · No charge or live research.'
+           : 'Send an enquiry to the research desk.'}
+       </Title>
+       <div className="tabs">
+@@ -411,12 +423,16 @@ function loadGateway() {
+     })
+   return loading
+ }
+-const orderOpen = (o) =>
+-  o.gateway === 'razorpay_test' && ['Creating', 'Pending', 'Authorised'].includes(o.status)
++const orderOpen = (o) => isGateway(o.gateway) && ['Creating', 'Pending', 'Authorised'].includes(o.status)
+ function resultCopy(o) {
+   switch (o.status) {
+     case 'Paid':
+       return ['Payment confirmed', 'Your plan and receipt are saved in your dashboard.']
++    case 'Review required':
++      return [
++        'Payment received for review',
++        'Please do not pay again. Contact the desk with this receipt. Your plan has not been activated.',
++      ]
+     case 'Authorised':
+       return [
+         'Awaiting confirmation',
+@@ -454,10 +470,14 @@ export function Onboarding() {
+     current = useRef(true)
+   const q = me?.selection,
+     plan = d.plans.find((p) => p.id === q?.plan && p.active)
+-  const enabled = d.paymentMode === 'razorpay_test' && !!d.checkoutKey && !d.config.pause && !me?.hold
+-  const pending = d.payments?.find(orderOpen)
++  const live = d.paymentMode === LIVE
++  const checkout = isGateway(d.paymentMode) && !!d.checkoutKey && !d.config.pause && !me?.hold
++  const pending = d.payments?.find((x) => inGateway(x, d.paymentMode) && orderOpen(x))
+   const o = selected ? d.payments?.find((x) => x.id === selected) : pending
+   const sub = o && d.subs?.find((s) => s.order === o.id)
++  const currentOrder = !o || inGateway(o, d.paymentMode)
++  const waiting = live && !me?.canPayLive
++  const enabled = checkout && !waiting && currentOrder
+   const blocked = busy || !!phase
+   const visible = useRef(null)
+   visible.current = { act, refresh }
+@@ -523,9 +543,22 @@ export function Onboarding() {
+     say('')
+     stage('Preparing checkout…')
+     try {
+-      let order = saved
++      let order = saved,
++        checkoutKey
+       if (!order) {
+-        if (!(await act('consent', { key: q.key, terms: d.config.terms, agree: true }, { quiet: true })))
++        if (
++          !(await act(
++            'consent',
++            {
++              key: q.key,
++              terms: d.config.terms,
++              agree: true,
++              gateway: d.paymentMode,
++              amount: total(q.base, d.gstPercent),
++            },
++            { quiet: true },
++          ))
++        )
+           return release()
+         intent.current ||= crypto.randomUUID()
+         const r = await act('pay', { key: q.key, request: intent.current }, { quiet: true })
+@@ -535,6 +568,7 @@ export function Onboarding() {
+           return release()
+         }
+         intent.current = ''
++        checkoutKey = r.data.checkoutKey
+         order = r.data.payments.find((x) => x.id === r.ref)
+         if (!current.current || !order) return release()
+         remember(order.id)
+@@ -542,9 +576,14 @@ export function Onboarding() {
+       } else {
+         const r = await act('resumeOrder', { id: order.id }, { quiet: true })
+         if (!r) return release()
++        checkoutKey = r.data.checkoutKey
+         order = r.data.payments.find((x) => x.id === order.id)
+         if (!order || order.status !== 'Pending') return release()
+       }
++      if (!inGateway(order, d.paymentMode) || !checkoutKey || checkoutKey !== d.checkoutKey) {
++        problem('Checkout settings changed. Refresh and review your order before paying.')
++        return release()
++      }
+       await loadGateway()
+       if (!current.current) return release()
+       let resolved = false
+@@ -581,7 +620,7 @@ export function Onboarding() {
+         }
+       }
+       const gateway = new window.Razorpay({
+-        key: d.checkoutKey,
++        key: checkoutKey,
+         order_id: order.ref,
+         amount: Math.round(order.amount * 100),
+         currency: 'INR',
+@@ -629,7 +668,11 @@ export function Onboarding() {
+         </Link>
+       </div>
+     )
+-  const valid = plan && q.base === plan.prices[q.months]
++  const valid =
++    plan &&
++    q.base === plan.prices[q.months] &&
++    q.gateway === d.paymentMode &&
++    q.gstPercent === d.gstPercent
+   const [title, description] = o
+     ? resultCopy(o)
+     : ['Review your plan', 'Confirm your details and the full one-time amount.']
+@@ -648,13 +691,36 @@ export function Onboarding() {
+             <p>An earlier order is still open. Complete it or close it before choosing another plan.</p>
+           )}
+         </div>
+-        <p className="sandboxNote">Razorpay sandbox · No charge or live research.</p>
++        {(o ? o.test : d.paymentMode === TEST) && (
++          <p className="sandboxNote">Razorpay sandbox · No charge or live research.</p>
++        )}
++        {waiting && checkout && (!o || o.status === 'Pending') && (
++          <div className="summaryBox" role="status">
++            <strong>Enrolment confirmation needed</strong>
++            <p>
++              The desk must enable checkout for your account. Contact the desk with your account
++              reference {me.id}. Do not send identity documents here.
++            </p>
++            <Link className="textLink" href="/contact">
++              Contact the desk
++            </Link>
++            <button className="btn secondary" onClick={() => refresh()}>
++              Check enrolment status
++            </button>
++          </div>
++        )}
+         {o ? (
+           <>
+-            <PriceSummary plan={{ name: o.label }} months={o.months} base={o.base} />
++            <PriceSummary plan={{ name: o.label }} months={o.months} base={o.base} order={o} />
+             {sub && (
+               <div className="summaryBox termDates">
+-                <strong>{sub.status === 'Cancelled' ? 'Cancelled' : 'Preview term'}</strong>
++                <strong>
++                  {sub.status === 'Cancelled'
++                    ? 'Cancelled'
++                    : sub.test
++                      ? 'Preview term'
++                      : 'Subscription term'}
++                </strong>
+                 <p>
+                   {date(sub.start)} – {date(sub.end)}
+                 </p>
+@@ -678,7 +744,7 @@ export function Onboarding() {
+                 {phase || 'Resume payment'}
+               </button>
+             )}
+-            {o.ref && !o.invoice && enabled && (
++            {o.ref && !o.invoice && currentOrder && (
+               <button
+                 className="btn secondary"
+                 disabled={blocked}
+@@ -687,7 +753,7 @@ export function Onboarding() {
+                 Check payment status
+               </button>
+             )}
+-            {o.status === 'Pending' && (
++            {o.status === 'Pending' && currentOrder && (
+               <button
+                 className="textLink"
+                 disabled={blocked}
+@@ -708,6 +774,8 @@ export function Onboarding() {
+               View orders and receipts
+             </Link>
+           </>
++        ) : waiting && checkout && valid && !selected ? (
++          <PriceSummary plan={plan} months={q.months} base={q.base} />
+         ) : valid && enabled && !selected ? (
+           <Form key={q.key + '-' + d.config.terms} onSubmit={() => start(null)}>
+             <p>
+@@ -717,7 +785,7 @@ export function Onboarding() {
+             </p>
+             <PriceSummary plan={plan} months={q.months} base={q.base} />
+             <Tick name="agree" required>
+-              I accept the{' '}
++              {live && 'I confirm this one-time charge and the terms provided by the desk. '}I accept the{' '}
+               <Link href="/terms" target="_blank">
+                 service terms
+               </Link>{' '}
+@@ -733,7 +801,7 @@ export function Onboarding() {
+             </Tick>
+             <button className="btn" disabled={blocked} type="submit">
+               <LockKeyhole />
+-              {phase || 'Pay ' + money(total(q.base))}
++              {phase || 'Pay ' + money(total(q.base, d.gstPercent))}
+             </button>
+           </Form>
+         ) : (
+@@ -742,7 +810,9 @@ export function Onboarding() {
+               ? 'Order unavailable in this account.'
+               : !enabled
+                 ? 'Checkout is currently closed. Contact the desk for assistance.'
+-                : 'Choose an available plan to see your current price.'}
++                : q
++                  ? 'Your saved quote changed. Select the plan again to see the current total.'
++                  : 'Choose an available plan to see your current price.'}
+           </p>
+         )}
+         <Link className="textLink" href="/pricing">
+diff --git a/components/Workspace.js b/components/Workspace.js
+index 227e735..1709b18 100644
+--- a/components/Workspace.js
++++ b/components/Workspace.js
+@@ -248,7 +248,13 @@ export default function Workspace({ area, view }) {
+           <View key={me.id + view} />
+         </main>
+         <div className="deskBottom spread">
+-          <span>Preview plans · Live research closed</span>
++          <span>
++            {d.paymentMode === 'razorpay_live'
++              ? 'Live billing · Approved clients only'
++              : d.paymentMode === 'razorpay_test'
++                ? 'Preview plans · No charges'
++                : 'Checkout closed'}
++          </span>
+           <Link href="/compliance">Investor protection</Link>
+         </div>
+       </div>
+@@ -287,7 +293,11 @@ function Overview() {
+     ['leads', d.leads.length, 'Total leads'],
+     [
+       'customers',
+-      new Set(d.subs.filter((s) => currentTerm(s)).map((s) => s.uid)).size,
++      new Set(
++        d.subs
++          .filter((s) => (d.paymentMode !== 'razorpay_live' || s.test === false) && currentTerm(s))
++          .map((s) => s.uid),
++      ).size,
+       'Current plan holders',
+     ],
+     [
+@@ -309,10 +319,22 @@ function Overview() {
+       'Unfiled records',
+     ],
+     ['calls', d.calls.filter((x) => x.status === 'Draft').length, 'Drafts'],
+-    ['payments', d.payments.filter((x) => x.status === 'Refund requested').length, 'Refund requests'],
++    [
++      'payments',
++      d.payments.filter((x) => x.gateway === d.paymentMode && x.status === 'Refund requested').length,
++      'Refund requests',
++    ],
+   ].filter(([k]) => can(k))
+   return (
+     <>
++      {can('payments') && d.payments.some((o) => o.needsReview && o.status !== 'Refunded') && (
++        <p className="alert" role="status">
++          Payment received without activation.{' '}
++          <Link className="textLink" href="/admin/payments">
++            Review the payment and refund status
++          </Link>
++        </p>
++      )}
+       <Stats list={list.slice(0, 4)} />
+       <div className="cards2">
+         {can('leads') ? (
+@@ -335,12 +357,18 @@ function Overview() {
+                       ['followups', d.leads.filter((l) => l.status === 'New').length, 'New enquiries'],
+                       [
+                         'payments',
+-                        d.payments.filter((o) => o.status === 'Pending').length,
++                        d.payments.filter((o) => o.gateway === d.paymentMode && o.status === 'Pending')
++                          .length,
+                         'Pending payments',
+                       ],
+                       [
+                         'customers',
+-                        d.subs.filter((s) => currentTerm(s) && s.end <= offset(7)).length,
++                        d.subs.filter(
++                          (s) =>
++                            (d.paymentMode !== 'razorpay_live' || s.test === false) &&
++                            currentTerm(s) &&
++                            s.end <= offset(7),
++                        ).length,
+                         'Expiring soon',
+                       ],
+                       [
+@@ -385,9 +413,11 @@ function Overview() {
+ }
+ function Subscriber() {
+   const { d, me, show } = useApp(),
+-    subs = d.subs.filter((s) => currentTerm(s)),
++    subs = d.subs.filter(
++      (s) => (d.paymentMode !== 'razorpay_live' || s.test === false) && currentTerm(s),
++    ),
+     pending = d.payments.find(
+-      (o) => o.gateway === 'razorpay_test' && ['Pending', 'Authorised', 'Creating'].includes(o.status),
++      (o) => o.gateway === d.paymentMode && ['Pending', 'Authorised', 'Creating'].includes(o.status),
+     )
+   return (
+     <>
+@@ -417,7 +447,7 @@ function Subscriber() {
+           <h2>{subs[0]?.label || 'Explore programmes'}</h2>
+           <p>
+             {subs.length
+-              ? 'Preview through ' + date(subs[0].end)
++              ? (subs[0].test ? 'Preview through ' : 'Active through ') + date(subs[0].end)
+               : 'Compare plans or ask the desk a question.'}
+           </p>
+         </div>
+@@ -457,7 +487,9 @@ function Subscriber() {
+         ))}
+         {!d.calls.length && (
+           <Empty>
+-            Preview plans include the dashboard and receipts. Live calls are currently unavailable.
++            {d.paymentMode === 'razorpay_test'
++              ? 'Preview plans include the dashboard and receipts. Live calls are currently unavailable.'
++              : 'No research updates are available for your current subscription.'}
+           </Empty>
+         )}
+       </section>
+@@ -718,8 +750,8 @@ function SettingsPanel() {
+       <section className="card stack">
+         <h2>Launch settings</h2>
+         <p>
+-          Preview plans never count as revenue. Live payments, verification and paid research are
+-          disabled.
++          Only captured live payments count towards collections. Open Subscribers to manage live billing
++          for clients who have completed onboarding.
+         </p>
+         <Form onSubmit={(p) => act('settings', p)}>
+           <Tick name="pause" defaultChecked={d.config.pause}>
+@@ -729,7 +761,14 @@ function SettingsPanel() {
+         </Form>
+         <h3>Service connections</h3>
+         <p>Database · MySQL connected</p>
+-        <p>Checkout · {d.paymentMode === 'razorpay_test' ? 'Razorpay sandbox' : 'Off'}</p>
++        <p>
++          Checkout ·{' '}
++          {d.paymentMode === 'razorpay_live'
++            ? 'Razorpay Live'
++            : d.paymentMode === 'razorpay_test'
++              ? 'Razorpay sandbox'
++              : 'Off'}
++        </p>
+         <p>Webhook secret · {d.webhookConfigured ? 'Configured' : 'Missing'}</p>
+         <p>Email · {d.channels?.smtp ? 'Configured' : 'Needs SMTP settings'}</p>
+         <p>Browser push · {d.channels?.push ? 'Configured' : 'Needs VAPID keys'}</p>
+diff --git a/lib/catalog.mjs b/lib/catalog.mjs
+index 671167a..7ce0e04 100644
+--- a/lib/catalog.mjs
++++ b/lib/catalog.mjs
+@@ -3,8 +3,13 @@ export const money = (v) => '₹' + Number(v || 0).toLocaleString('en-IN', { max
+ export const whatsapp =
+   'https://wa.me/918871803818?text=' +
+   encodeURIComponent('Hello, I have a question about Grow Wealth Research.')
+-export const tax = (base) => Math.round(base * 18) / 100
+-export const total = (base) => +(base + tax(base)).toFixed(2)
++export const tax = (base, percent = 18) => Math.round(base * percent) / 100
++export const total = (base, percent = 18) => +(base + tax(base, percent)).toFixed(2)
++export const LIVE = 'razorpay_live'
++export const TEST = 'razorpay_test'
++export const isGateway = (gateway) => gateway === LIVE || gateway === TEST
++export const inGateway = (o, gateway) =>
++  isGateway(gateway) && o?.gateway === gateway && o.test === (gateway === TEST) && !o.internal
+ export const date = (iso, time = false) =>
+   iso
+     ? new Date(iso).toLocaleString('en-IN', {
+diff --git a/lib/engine.mjs b/lib/engine.mjs
+index 0bd56b0..1a165e1 100644
+--- a/lib/engine.mjs
++++ b/lib/engine.mjs
+@@ -1,6 +1,13 @@
+ import { randomInt } from 'node:crypto'
+ import { check, Problem, random, proof, digest, matches, password, equal } from './server/security.mjs'
+-import { mode, verifyDetails } from './server/payments.mjs'
++import {
++  mode,
++  verifyDetails,
++  approvedForLive,
++  checkoutInfo,
++  taxRate,
++  liveSecretReady,
++} from './server/payments.mjs'
+ import { kyc } from './server/kyc.mjs'
+ import { validateSheet } from './prices.mjs'
+ import {
+@@ -11,7 +18,9 @@ import {
+   total,
+   eligible,
+   currentTerm,
+-  hasAccess,
++  inGateway,
++  LIVE,
++  TEST,
+   offset,
+ } from './catalog.mjs'
+ const now = () => new Date().toISOString()
+@@ -54,14 +63,17 @@ function record(s, me, action, detail) {
+ }
+ function canSee(s, u, c) {
+   return (
+-    kyc().canActivate(u) &&
++    mode() !== TEST &&
++    approvedForLive(u) &&
+     c.status !== 'Draft' &&
+     c.audience.includes(u.id) &&
+     !u.hold &&
+-    u.kyc === 'Approved' &&
+     s.subs.some(
+       (x) =>
+-        x.uid === u.id && eligible(x) && (x.plan === 'all' || x.plan === c.plan || c.plan === 'all'),
++        x.uid === u.id &&
++        inGateway(x, LIVE) &&
++        eligible(x) &&
++        (x.plan === 'all' || x.plan === c.plan || c.plan === 'all'),
+     )
+   )
+ }
+@@ -87,7 +99,7 @@ function reportBreakdown(s) {
+     add('Calls', c.at, services.get(c.plan), c.author, c.status)
+     if (c.status !== 'Draft') add('Rationale', c.at, services.get(c.plan), c.author, c.filing)
+   }
+-  for (const p of s.payments.filter((x) => !x.test && !x.internal)) {
++  for (const p of s.payments.filter((x) => inGateway(x, LIVE))) {
+     add('Orders', p.paidAt || p.at, p.label, 'Finance', p.status, p.invoice ? p.amount : 0)
+     if (p.refundedAt) add('Refunds', p.refundedAt, p.label, 'Finance', 'Refunded', -p.refund)
+   }
+@@ -98,19 +110,22 @@ export function snapshot(s, token) {
+     r = u?.role
+   const pub = {
+     rev: s.rev,
+-    paymentMode: mode(),
++    ...checkoutInfo(),
+     kycEnabled: kyc().available,
+     config: s.config,
+     plans: s.plans.filter((x) => x.active || (r && r !== 'customer')),
+     ledger: s.ledger,
+-    me: u ? cleanPerson(u) : null,
++    me: u
++      ? { ...cleanPerson(u), canPayLive: approvedForLive(u, { consent: { terms: s.config.terms } }) }
++      : null,
+   }
+   if (!r) return pub
++  const visible = (record) => pub.paymentMode === 'off' || inGateway(record, pub.paymentMode)
+   if (r === 'customer')
+     return {
+       ...pub,
+-      subs: s.subs.filter((x) => x.uid === u.id),
+-      payments: s.payments.filter((x) => x.uid === u.id && !x.internal),
++      subs: s.subs.filter((x) => x.uid === u.id && visible(x)),
++      payments: s.payments.filter((x) => x.uid === u.id && !x.internal && visible(x)),
+       complaints: s.complaints.filter((x) => x.uid === u.id),
+       calls: s.calls
+         .filter((c) => canSee(s, u, c))
+@@ -130,7 +145,14 @@ export function snapshot(s, token) {
+   const broad = allowed('customers') || allowed('kyc')
+   const out = {
+     ...pub,
+-    ...(r === 'owner' ? { webhookConfigured: !!process.env.RAZORPAY_WEBHOOK_SECRET?.trim() } : {}),
++    ...(r === 'owner'
++      ? {
++          webhookConfigured:
++            process.env.PAYMENT_MODE === LIVE
++              ? liveSecretReady()
++              : !!process.env.RAZORPAY_WEBHOOK_SECRET?.trim(),
++        }
++      : {}),
+     people: s.people
+       .filter(
+         (p) =>
+@@ -191,12 +213,12 @@ export function snapshot(s, token) {
+       ),
+       sources: count(s.leads, 'source'),
+       subscribers: count(
+-        s.subs.filter((x) => !x.test),
++        s.subs.filter((x) => inGateway(x, LIVE)),
+         'status',
+       ),
+       messages: count(s.messages, 'status'),
+       collections: s.payments
+-        .filter((x) => !x.test && !x.internal)
++        .filter((x) => inGateway(x, LIVE))
+         .reduce((sum, x) => sum + (x.invoice ? x.amount - (x.refund || 0) : 0), 0),
+       converted: s.leads.filter((x) => x.status === 'Converted').length,
+       overdue: s.leads.filter(
+@@ -207,7 +229,7 @@ export function snapshot(s, token) {
+         'kyc',
+       ),
+       plans: count(
+-        s.subs.filter((x) => eligible(x)),
++        s.subs.filter((x) => inGateway(x, LIVE) && eligible(x)),
+         'label',
+       ),
+       agents: count(
+@@ -263,7 +285,7 @@ function price(s, plan, months) {
+     !s.config.pause && item.active && [1, 3, 6].includes(+months) && Number.isFinite(base) && base > 0,
+     'Plan unavailable. Please choose a current plan.',
+   )
+-  return { plan, months: +months, base }
++  return { plan, months: +months, base, gateway: mode(), gstPercent: taxRate() }
+ }
+ export function notify(s, u, event, text, channels = ['Inbox', 'Email', 'Push']) {
+   if (!u?.active) return
+@@ -296,17 +318,84 @@ function activity(s, o, message) {
+     ['Inbox'],
+   )
+   const l = s.leads.find((x) => x.phone === u.phone && x.email === u.email && x.status !== 'Opted out')
+-  if (l) l.history.unshift({ by: 'Checkout', at: now(), text: o.id + ' · ' + o.label + ' · ' + message })
++  if (l) {
++    if (inGateway(o, LIVE) && o.status === 'Paid') {
++      l.status = 'Converted'
++      l.due = ''
++    }
++    l.history.unshift({ by: 'Checkout', at: now(), text: o.id + ' · ' + o.label + ' · ' + message })
++  }
++}
++// Called under the existing metadata row lock. Count open reservations as well as
++// paid fees across the family, excluding GST, fully refunded orders and previews.
++function withinLimit(s, user, order) {
++  const family = (f) =>
++    String(f || '')
++      .trim()
++      .toUpperCase()
++  const group = family(user.family)
++  const members = new Set(
++    s.people.filter((u) => u.role === 'customer' && family(u.family) === group).map((u) => u.id),
++  )
++  const since = offset(-365)
++  let charged = 0
++  for (const x of s.payments) {
++    if (!inGateway(x, LIVE) || x.id === order.id || x.status === 'Refunded') continue
++    if (!members.has(x.uid) && family(x.family) !== group) continue
++    if (x.invoice ? day(x.paidAt) >= since : ['Pending', 'Creating', 'Authorised'].includes(x.status))
++      charged += x.base
++  }
++  return charged + order.base <= s.config.limit
++}
++function checkRelease(s, user, order) {
++  check(
++    approvedForLive(user, order) &&
++      order.consent?.terms === s.config.terms &&
++      order.consent?.approval === user.billing.at,
++    'Contact the desk to complete enrolment for these terms.',
++    403,
++  )
++  check(
++    withinLimit(s, user, order),
++    'This order would exceed the annual family fee limit. Contact the desk.',
++    409,
++  )
+ }
+ function confirmPayment(s, o, entity) {
+-  o.status = 'Paid'
++  const u = byId(s.people, o.uid)
++  // Record real funds even if a late capture now needs a review and refund.
++  const review =
++    !o.test &&
++    (o.status === 'Cancelled' ||
++      o.cancelledBeforeCapture ||
++      !approvedForLive(u, o) ||
++      o.consent?.approval !== u.billing.at ||
++      o.consent?.terms !== s.config.terms ||
++      !withinLimit(s, u, o) ||
++      s.payments.some(
++        (p) => p !== o && inGateway(p, LIVE) && p.uid === o.uid && p.quote === o.quote && p.invoice,
++      ))
++  o.status = review ? 'Review required' : 'Paid'
+   o.paidAt = now()
+-  o.invoice = 'PRV-' + seq(s, s.config.prefix)
++  o.invoice = (o.test ? 'PRV-' : 'RCPT-') + seq(s, s.config.prefix)
+   o.mode = 'Razorpay' + (entity.method ? ' · ' + txt(entity.method, 25).toUpperCase() : '')
+-  const u = byId(s.people, o.uid)
++  if (review) {
++    o.needsReview = true
++    activity(
++      s,
++      o,
++      'Payment received after the order or enrolment changed. Access withheld for review. Contact the desk with this receipt and do not pay again.',
++    )
++    return
++  }
+   const previous = s.subs
+     .filter(
+-      (x) => x.uid === u.id && x.test && x.plan === o.plan && x.status === 'Active' && x.end >= day(),
++      (x) =>
++        x.uid === u.id &&
++        (o.test ? x.test === true : inGateway(x, LIVE)) &&
++        x.plan === o.plan &&
++        x.status === 'Active' &&
++        x.end >= day(),
+     )
+     .map((x) => x.end)
+     .sort()
+@@ -321,7 +410,8 @@ function confirmPayment(s, o, entity) {
+     start,
+     end: addTerm(start, o.months),
+     status: 'Active',
+-    test: true,
++    test: o.test,
++    gateway: o.gateway,
+     created: now(),
+   }
+   s.subs.unshift(sub)
+@@ -329,17 +419,34 @@ function confirmPayment(s, o, entity) {
+   activity(
+     s,
+     o,
+-    'Preview confirmed for ' +
+-      start +
+-      ' to ' +
+-      sub.end +
+-      '. Your receipt is in Payments. No money moved. Live research stays closed.',
++    !o.test
++      ? 'Payment received. Subscription valid from ' +
++          start +
++          ' to ' +
++          sub.end +
++          '. Your receipt is in Payments.'
++      : 'Preview confirmed for ' +
++          start +
++          ' to ' +
++          sub.end +
++          '. Your receipt is in Payments. No money moved. Live research stays closed.',
+   )
+ }
+-function settleRefund(s, re) {
+-  const o = s.payments.find(
+-    (x) => x.providerPayment === re.payment_id && x.test && x.gateway === 'razorpay_test',
++function settleRefund(s, re, gateway) {
++  const o = s.payments.find((x) => x.providerPayment === re.payment_id && inGateway(x, gateway))
++  if (
++    !o &&
++    gateway === LIVE &&
++    s.payments.some(
++      (x) =>
++        inGateway(x, LIVE) &&
++        x.ref &&
++        !x.invoice &&
++        Math.round(x.amount * 100) === re.amount &&
++        ['Pending', 'Authorised', 'Cancelled', 'Failed'].includes(x.status),
++    )
+   )
++    throw new Problem('Awaiting payment reconciliation. Retry the refund notification.', 503)
+   if (!o) return false
+   check(o.invoice, 'Payment confirmation is pending. Retry later.', 503)
+   check(
+@@ -358,7 +465,7 @@ function settleRefund(s, re) {
+   if (status === 'Refunded') {
+     o.refund = o.amount
+     o.refundedAt = now()
+-    const sub = s.subs.find((x) => x.order === o.id && x.test)
++    const sub = s.subs.find((x) => x.order === o.id && x.test === o.test)
+     if (sub) sub.status = 'Cancelled'
+   }
+   if (status === 'Refund failed') {
+@@ -366,15 +473,15 @@ function settleRefund(s, re) {
+     delete o.refundId
+     o.refundAttempt = (o.refundAttempt || 1) + 1
+   }
+-  activity(s, o, 'Sandbox · ' + status + '.')
++  activity(s, o, (o.test ? 'Sandbox · ' : '') + status + '.')
+   record(s, { name: 'Razorpay' }, status, o.id)
+   s.rev++
+   return true
+ }
+-export function settle(s, entity) {
+-  if (entity?.refund) return settleRefund(s, entity.refund)
++export function settle(s, entity, gateway = TEST) {
++  if (entity?.refund) return settleRefund(s, entity.refund, gateway)
+   if (!entity?.order_id) return false
+-  const o = s.payments.find((x) => x.ref === entity.order_id && x.gateway === 'razorpay_test')
++  const o = s.payments.find((x) => x.ref === entity.order_id && inGateway(x, gateway))
+   if (!o) return false
+   const outcome = verifyDetails(o, entity)
+   if (o.invoice || outcome === 'Pending' || (o.status === outcome && o.providerPayment === entity.id))
+@@ -385,16 +492,17 @@ export function settle(s, entity) {
+   )
+     return false
+   check(
+-    !s.payments.some((x) => x !== o && x.providerPayment === entity.id),
++    !s.payments.some((x) => x !== o && inGateway(x, gateway) && x.providerPayment === entity.id),
+     'Duplicate payment reference.',
+     409,
+   )
+   o.providerPayment = entity.id
+-  o.status = outcome
++  if (o.status === 'Cancelled' && outcome === 'Authorised') o.cancelledBeforeCapture = true
+   if (outcome === 'Paid') confirmPayment(s, o, entity)
++  else o.status = outcome
+   if (outcome === 'Failed')
+     activity(s, o, 'Payment failed. No plan was activated. You can retry in Payments.')
+-  record(s, { name: 'Razorpay' }, 'Payment verified', o.id + ' · ' + outcome)
++  record(s, { name: 'Razorpay' }, 'Payment verified', o.id + ' · ' + o.status)
+   s.rev++
+   return true
+ }
+@@ -405,8 +513,7 @@ export function orderFor(s, token, a, p, completed = false) {
+   const o = byId(s.payments, p.id)
+   const finance = ['owner', 'finance'].includes(u?.role)
+   check(
+-    o.test &&
+-      o.gateway === 'razorpay_test' &&
++    inGateway(o, mode()) &&
+       (a === 'refund'
+         ? finance
+         : (a === 'checkOrder' && finance) || (u?.role === 'customer' && u.id === o.uid)),
+@@ -415,7 +522,9 @@ export function orderFor(s, token, a, p, completed = false) {
+   )
+   if (a === 'refund' && !completed)
+     check(
+-      p.agree === true && o.invoice && ['Paid', 'Refund requested', 'Refund failed'].includes(o.status),
++      p.agree === true &&
++        o.invoice &&
++        ['Paid', 'Refund requested', 'Refund failed', 'Review required'].includes(o.status),
+       'Review the current payment status.',
+       409,
+     )
+@@ -425,7 +534,11 @@ export function finishOrder(s, id, remote) {
+   const o = byId(s.payments, id)
+   if (o.status !== 'Creating') return
+   if (remote) {
+-    check(!s.payments.some((x) => x.ref === remote), 'Duplicate order reference.', 409)
++    check(
++      !s.payments.some((x) => inGateway(x, o.gateway) && x.ref === remote),
++      'Duplicate order reference.',
++      409,
++    )
+     o.ref = remote
+     o.status = 'Pending'
+   } else o.status = 'Failed'
+@@ -464,17 +577,43 @@ function queue(s, u, event, data, call, channels = ['SMS', 'Email']) {
+   }
+ }
+ function canNotify(s, c, u) {
+-  if (!kyc().canActivate(u)) return false
+-  if (c.plan === 'all') return hasAccess(s, u)
+-  return hasAccess(s, u, c.plan)
++  return (
++    approvedForLive(u) &&
++    s.subs.some(
++      (sub) =>
++        sub.uid === u.id && inGateway(sub, LIVE) && eligible(sub, c.plan === 'all' ? undefined : c.plan),
++    )
++  )
+ }
+ function broadcast(s, c, event, note) {
+   check(!s.config.pause, 'Research publishing is currently paused.')
++  // The preview deployment may share the live database. Never address test publications to paying clients.
++  if (event === 'New call' && mode() !== LIVE) {
++    c.audience = []
++    return
++  }
++  if (mode() !== LIVE && c.audience.length)
++    throw new Problem('Use the live desk for subscriber updates.', 409)
+   if (event === 'New call')
+     c.audience = s.people.filter((u) => u.role === 'customer' && canNotify(s, c, u)).map((u) => u.id)
+   for (const id of new Set(c.audience)) {
+     const u = byId(s.people, id)
+-    if (canNotify(s, c, u)) queue(s, u, event, { key: c.id + '-' + c.version, note }, c, c.channels)
++    if (canNotify(s, c, u)) {
++      // Show the update only in the authenticated dashboard, checked again on every read.
++      s.messages.unshift({
++        uid: u.id,
++        id: seq(s, 'MSG'),
++        channel: 'Inbox',
++        event,
++        call: c.id,
++        version: c.version,
++        subject: 'Research update',
++        text: 'A research update is available in My desk.',
++        at: now(),
++        status: 'Delivered',
++        attempts: 0,
++      })
++    }
+   }
+ }
+ const live = (c) => ['Open', 'Partial'].includes(c.status)
+@@ -511,6 +650,7 @@ function dueLead(l) {
+   )
+ }
+ function renewalDue(s, sub) {
++  if ((mode() === LIVE && sub.test) || (mode() === TEST && !sub.test)) return false
+   return (
+     currentTerm(sub) &&
+     sub.end <= offset(7) &&
+@@ -814,7 +954,27 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+           price(s, q.plan, q.months).base === q.base,
+         'Reopen the current quote to continue.',
+       )
+-      q.consent = { at: now(), terms: p.terms, name: me.name, test: true }
++      const test = mode() === TEST
++      check(
++        q.gateway === mode() &&
++          q.gstPercent === taxRate() &&
++          (test || (mode() === LIVE && p.amount === total(q.base, q.gstPercent) && p.gateway === LIVE)),
++        'The price or checkout environment changed. Select this plan again.',
++        409,
++      )
++      if (!test)
++        check(
++          approvedForLive(me, { consent: { terms: p.terms } }),
++          'Contact the desk to complete enrolment.',
++          403,
++        )
++      q.consent = {
++        at: now(),
++        terms: p.terms,
++        name: me.name,
++        test,
++        ...(!test ? { approval: me.billing.at, amount: p.amount } : {}),
++      }
+       msg = 'Terms accepted.'
+       break
+     }
+@@ -873,13 +1033,9 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+       personal()
+       const q = me.selection,
+         req = txt(p.request, 100)
+-      check(
+-        req && !me.hold && mode() === 'razorpay_test' && !s.config.pause,
+-        'Checkout is unavailable.',
+-        409,
+-      )
++      check(req && !me.hold && mode() !== 'off' && !s.config.pause, 'Checkout is unavailable.', 409)
+       const duplicate = s.payments.find(
+-        (x) => x.uid === me.id && x.gateway === 'razorpay_test' && x.request === req,
++        (x) => x.uid === me.id && inGateway(x, mode()) && x.request === req,
+       )
+       if (duplicate) {
+         ref = duplicate.id
+@@ -887,7 +1043,9 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+         break
+       }
+       check(
+-        q?.consent?.test &&
++        q?.gateway === mode() &&
++          q.gstPercent === taxRate() &&
++          q.consent?.test === (mode() === TEST) &&
+           q.consent.terms === s.config.terms &&
+           q.key === p.key &&
+           price(s, q.plan, q.months).base === q.base,
+@@ -897,7 +1055,7 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+       const pending = s.payments.find(
+         (x) =>
+           x.uid === me.id &&
+-          x.gateway === 'razorpay_test' &&
++          inGateway(x, mode()) &&
+           ['Pending', 'Authorised', 'Creating'].includes(x.status),
+       )
+       if (pending) {
+@@ -916,14 +1074,27 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+         quote: q.key,
+         customer: me.name,
+         at: now(),
+-        amount: total(q.base),
++        amount: total(q.base, q.gstPercent),
++        gstPercent: q.gstPercent,
++        family: me.family,
+         request: req,
+         mode: 'Razorpay',
+         receiptKey: 'gwr-' + random().slice(0, 30),
+         gateway: mode(),
+-        test: true,
++        test: mode() === TEST,
+         status: 'Creating',
+       }
++      if (!o.test) {
++        checkRelease(s, me, o)
++        const { address, email, phone, registration, proprietor } = s.config
++        o.issuer = { address, email, phone, registration, proprietor }
++        check(
++          o.amount === o.consent.amount &&
++            !s.payments.some((x) => inGateway(x, LIVE) && x.quote === q.key && x.invoice),
++          'Check your existing receipt before paying again.',
++          409,
++        )
++      }
+       s.payments.unshift(o)
+       ctx.newOrder = structuredClone(o)
+       ref = detail = o.id
+@@ -942,7 +1113,7 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+           'Unexpected payment reference.',
+           409,
+         )
+-        changed = settle(s, result)
++        changed = settle(s, result, o.gateway)
+       }
+       ref = o.id
+       msg = o.status === 'Paid' ? 'Payment confirmed.' : 'Order status · ' + o.status
+@@ -953,7 +1124,7 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+       const o = orderFor(s, token, a, p)
+       if (ctx.entity) {
+         check(ctx.entity.order_id === o.ref, 'Unexpected payment reference.', 409)
+-        settle(s, ctx.entity)
++        settle(s, ctx.entity, o.gateway)
+       }
+       if (o.status !== 'Pending') {
+         ref = o.id
+@@ -963,13 +1134,15 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+       check(
+         !me.hold &&
+           o.status === 'Pending' &&
+-          mode() === 'razorpay_test' &&
++          inGateway(o, mode()) &&
++          (o.test || o.gstPercent === taxRate()) &&
+           o.consent?.terms === s.config.terms &&
+           price(s, o.plan, o.months).base === o.base,
+         'This order changed. Close it and choose the current plan.',
+         409,
+       )
+       ref = o.id
++      if (!o.test) checkRelease(s, me, o)
+       msg = 'Order ready.'
+       break
+     }
+@@ -993,6 +1166,7 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+       const d = contact(p)
+       if (me.phone !== d.phone) {
+         check(await matches(p.password, me.password), 'Enter your password to change your number.', 403)
++        delete me.billing
+         me.phone = d.phone
+       }
+       me.channels = p.Email ? ['Email'] : []
+@@ -1246,7 +1420,7 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+               sub.end +
+               '. You can renew it in Subscriptions. No automatic billing.',
+           )
+-        } else if (!sub.test && eligible(sub) && u.active && !u.hold && kyc().canActivate(u)) {
++        } else if (inGateway(sub, LIVE) && eligible(sub) && approvedForLive(u)) {
+           queue(s, u, 'Renewal', { key: sub.id, plan: sub.label, end: sub.end })
+         }
+         sub.reminded = day()
+@@ -1269,12 +1443,48 @@ export async function apply(s, token, a, p = {}, ctx = {}) {
+       detail = t.event
+       break
+     }
++    case 'billingAccess': {
++      check(r === 'owner' && mode() === LIVE, 'Only the Super Admin can manage live billing.', 403)
++      const u = byId(s.people, p.id)
++      check(
++        u.role === 'customer' &&
++          u.active &&
++          p.terms === s.config.terms &&
++          p.family === u.family &&
++          p.phone === u.phone &&
++          (u.billing?.at || '') === p.previous,
++        'This record changed. Reopen the subscriber.',
++        409,
++      )
++      if (p.enable === true) {
++        check(!u.hold && p.confirm === true, 'Review the enrolment and current terms first.', 409)
++        u.billing = { by: me.id, at: now(), terms: s.config.terms, family: u.family, phone: u.phone }
++        msg = 'Live billing enabled for this subscriber.'
++      } else {
++        check(p.enable === false, 'Select a billing action.')
++        delete u.billing
++        msg = 'Live billing and research access withdrawn.'
++      }
++      detail = u.id + ' · ' + msg + ' · terms ' + s.config.terms
++      notify(
++        s,
++        u,
++        'Payment update',
++        p.enable
++          ? 'The desk has enabled checkout. You can continue from your dashboard.'
++          : 'Billing access has changed. Please contact the desk.',
++        ['Inbox'],
++      )
++      break
++    }
+     case 'member': {
+       allow()
+       const u = byId(s.people, p.id)
+       check(u.role === 'customer')
+       u.hold = !!p.hold
+-      u.family = txt(p.family) || u.id
++      const family = txt(p.family) || u.id
++      if (family !== u.family) delete u.billing
++      u.family = family
+       detail += ' · ' + (u.hold ? 'Hold' : 'Active')
+       break
+     }
+diff --git a/lib/server/database.mjs b/lib/server/database.mjs
+index dd81a48..def80eb 100644
+--- a/lib/server/database.mjs
++++ b/lib/server/database.mjs
+@@ -1,4 +1,4 @@
+-import { mode } from './payments.mjs'
++import { checkoutInfo } from './payments.mjs'
+ import mysql from 'mysql2/promise'
+ import { readFileSync } from 'node:fs'
+ import { join } from 'node:path'
+@@ -223,7 +223,16 @@ export async function loadState(c, sid = '', write = false, view = '', subset =
+   if (!write) {
+     const allowed = permission[who?.role] || []
+     if (!who) keys = ['plans', 'ledger']
+-    else if (personal) keys = ['plans', 'ledger', 'subs', 'payments', 'complaints', 'messages']
++    else if (personal)
++      keys = [
++        'plans',
++        'ledger',
++        'subs',
++        'payments',
++        'complaints',
++        'messages',
++        ...(who.billing && !who.hold ? ['calls'] : []),
++      ]
+     else if (!allowed.includes('reports')) {
+       keys = ['plans', 'ledger', 'people', 'messages']
+       for (const k of ['leads', 'calls', 'payments', 'complaints']) if (allowed.includes(k)) keys.push(k)
+@@ -298,7 +307,7 @@ export async function publicState() {
+   return inTransaction(async (c) => {
+     const s = await loadState(c)
+     return {
+-      paymentMode: mode(),
++      ...checkoutInfo(),
+       plans: s.plans.filter((x) => x.active),
+       config: s.config,
+       ledger: s.ledger,
+diff --git a/lib/server/payments.mjs b/lib/server/payments.mjs
+index 0c2b32a..51c852b 100644
+--- a/lib/server/payments.mjs
++++ b/lib/server/payments.mjs
+@@ -1,27 +1,71 @@
+ import { createHmac } from 'node:crypto'
+ import { check, equal, Problem } from './security.mjs'
+-import { total } from '../catalog.mjs'
++import { LIVE, TEST, total, inGateway } from '../catalog.mjs'
+ import { kyc } from './kyc.mjs'
+ 
++// The original signing key remains Test-only even during a Live rollout.
++export function liveSecretReady(env = process.env) {
++  const v = env.RAZORPAY_LIVE_WEBHOOK_SECRET
++  return (
++    !!v &&
++    v.length >= 32 &&
++    v === v.trim() &&
++    ![env.RAZORPAY_WEBHOOK_SECRET, env.RAZORPAY_KEY_SECRET, env.AUTH_SECRET, env.CRON_SECRET].includes(v)
++  )
++}
++export function checkoutIssue(env = process.env) {
++  const m = env.PAYMENT_MODE
++  if (m === 'off') return 'Checkout switched off'
++  if (m !== LIVE && m !== TEST) return 'Use razorpay_live, razorpay_test or off for PAYMENT_MODE'
++  const pattern = m === LIVE ? /^rzp_live_[a-zA-Z0-9]+$/ : /^rzp_test_[a-zA-Z0-9]+$/
++  if (!pattern.test(env.RAZORPAY_KEY_ID || '')) return 'RAZORPAY_KEY_ID does not match PAYMENT_MODE'
++  if (!env.RAZORPAY_KEY_SECRET?.trim() || env.RAZORPAY_KEY_SECRET !== env.RAZORPAY_KEY_SECRET.trim())
++    return 'Check RAZORPAY_KEY_SECRET for missing value or whitespace'
++  if (m === LIVE) {
++    if (!liveSecretReady(env)) return 'Set a separate RAZORPAY_LIVE_WEBHOOK_SECRET of 32+ characters'
++    if (!['0', '18'].includes(env.LIVE_GST_PERCENT)) return 'Confirm LIVE_GST_PERCENT as 0 or 18'
++    try {
++      const u = new URL(env.APP_URL)
++      if (
++        u.protocol !== 'https:' ||
++        u.username ||
++        u.password ||
++        u.pathname !== '/' ||
++        u.search ||
++        u.hash
++      )
++        return 'Live mode requires an HTTPS APP_URL origin'
++    } catch {
++      return 'Live mode requires an HTTPS APP_URL origin'
++    }
++  }
++  return ''
++}
+ export function mode() {
+-  const env = process.env
+-  return env.PAYMENT_MODE === 'razorpay_test' &&
+-    /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || '') &&
+-    env.RAZORPAY_KEY_SECRET?.trim()
+-    ? 'razorpay_test'
+-    : 'off'
++  return checkoutIssue() ? 'off' : process.env.PAYMENT_MODE
+ }
++export const taxRate = () => (mode() === LIVE ? Number(process.env.LIVE_GST_PERCENT) : 18)
++export const checkoutInfo = () => ({ paymentMode: mode(), gstPercent: taxRate() })
++
++// Approval is a commercial permission for existing clients. Never mutate provider status.
++// A future installed provider can impose additional eligibility checks through this boundary.
+ export function approvedForLive(user, quote) {
+-  return (
+-    kyc().available &&
+-    kyc().canActivate(user, quote) &&
+-    user?.verified &&
+-    !user.hold &&
+-    !!quote?.consent?.verifiedSignature
++  const approval = user?.billing
++  if (
++    !approval?.by ||
++    user.role !== 'customer' ||
++    !user.active ||
++    user.hold ||
++    approval.family !== user.family ||
++    approval.phone !== user.phone ||
++    (quote && approval.terms !== quote.consent?.terms)
+   )
++    return false
++  const provider = kyc()
++  return !provider.available || (user.kyc === 'Approved' && provider.canActivate(user, quote))
+ }
+-function requireGateway() {
+-  check(mode() === 'razorpay_test', 'Checkout is unavailable. Please contact the desk.', 503)
++function requireGateway(o) {
++  check(inGateway(o, mode()), 'This order is unavailable in this payment environment.', 409)
+ }
+ const paise = (amount) => Math.round(amount * 100)
+ const paymentID = (v) => typeof v === 'string' && /^pay_[A-Za-z0-9]+$/.test(v)
+@@ -30,7 +74,6 @@ function signature(message, key) {
+   return createHmac('sha256', key).update(message).digest('hex')
+ }
+ async function request(path, body, extra = {}) {
+-  requireGateway()
+   const auth = Buffer.from(process.env.RAZORPAY_KEY_ID + ':' + process.env.RAZORPAY_KEY_SECRET).toString(
+     'base64',
+   )
+@@ -56,7 +99,13 @@ async function request(path, body, extra = {}) {
+   }
+ }
+ export async function createRemote(o) {
+-  const amount = paise(total(o.base))
++  requireGateway(o)
++  const amount = paise(total(o.base, o.gstPercent))
++  check(
++    amount === paise(o.amount) && Number.isSafeInteger(amount) && amount > 0,
++    'Check the saved amount.',
++    409,
++  )
+   const receipt = o.receiptKey || o.id
+   const order = await request('orders', { amount, currency: 'INR', receipt })
+   check(
+@@ -70,10 +119,9 @@ export async function createRemote(o) {
+   return order.id
+ }
+ export function validCheckout(o, p) {
+-  requireGateway()
++  requireGateway(o)
+   check(
+-    o?.gateway === 'razorpay_test' &&
+-      orderID(o.ref) &&
++    orderID(o.ref) &&
+       o.ref === p.razorpay_order_id &&
+       paymentID(p.razorpay_payment_id) &&
+       equal(
+@@ -91,10 +139,21 @@ export async function paymentDetails(o, p) {
+   verifyDetails(o, entity)
+   return entity
+ }
++// Determine the source from a verified HMAC only. Never trust a client mode or body field.
++// Still reconcile delayed captures after checkout closes or switches environments.
++export function signedEvent(raw, sig) {
++  const env = process.env
++  const live = env.RAZORPAY_LIVE_WEBHOOK_SECRET,
++    test = env.RAZORPAY_WEBHOOK_SECRET
++  const match = (k) => k?.trim() && equal(signature(raw, k), sig)
++  const gateway = liveSecretReady(env) && match(live) ? LIVE : test !== live && match(test) ? TEST : null
++  check(gateway, 'Invalid webhook signature.', 403)
++  return { gateway, entity: decodeEvent(raw) }
++}
+ export function webhook(raw, sig) {
+-  // A verified webhook can still reconcile an in-flight order when checkout is paused.
+-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET
+-  check(secret?.trim() && equal(signature(raw, secret), sig), 'Invalid webhook signature.', 403)
++  return signedEvent(raw, sig).entity
++}
++function decodeEvent(raw) {
+   const data = JSON.parse(raw)
+   if (['refund.processed', 'refund.failed', 'refund.created'].includes(data.event)) {
+     const re = data.payload?.refund?.entity
+@@ -110,8 +169,7 @@ export function webhook(raw, sig) {
+ }
+ export function verifyDetails(o, entity) {
+   check(
+-    o?.test &&
+-      o.gateway === 'razorpay_test' &&
++    inGateway(o, o?.gateway) &&
+       orderID(o.ref) &&
+       entity?.order_id === o.ref &&
+       paymentID(entity.id) &&
+@@ -125,6 +183,7 @@ export function verifyDetails(o, entity) {
+   return entity.status === 'captured' && entity.captured === true ? 'Paid' : 'Pending'
+ }
+ export async function orderDetails(o) {
++  requireGateway(o)
+   check(orderID(o.ref), 'The order is still being created.', 409)
+   const response = await request('orders/' + o.ref + '/payments')
+   check(Array.isArray(response.items), 'Invalid order history.', 502)
+@@ -139,11 +198,8 @@ export async function orderDetails(o) {
+   )
+ }
+ export async function refundDetails(o, create) {
+-  check(
+-    paymentID(o.providerPayment) && o.test && o.gateway === 'razorpay_test' && o.invoice,
+-    'This order cannot be refunded here.',
+-    409,
+-  )
++  requireGateway(o)
++  check(paymentID(o.providerPayment) && o.invoice, 'This order cannot be refunded here.', 409)
+   const path = 'payments/' + o.providerPayment + '/refund'
+   let re
+   if (create) {
+diff --git a/tests/live.test.mjs b/tests/live.test.mjs
+new file mode 100644
+index 0000000..2cf9440
+--- /dev/null
++++ b/tests/live.test.mjs
+@@ -0,0 +1,281 @@
++// Local tests only. Random, throwaway secrets. This suite never contacts Razorpay.
++import test, { beforeEach } from 'node:test'
++import assert from 'node:assert/strict'
++import { createHmac, randomBytes } from 'node:crypto'
++import { LIVE, TEST, total, day } from '../lib/catalog.mjs'
++import { apply, snapshot, settle, finishOrder, orderFor } from '../lib/engine.mjs'
++import { initialData } from '../lib/seed.mjs'
++import {
++  mode,
++  checkoutIssue,
++  signedEvent,
++  validCheckout,
++  createRemote,
++} from '../lib/server/payments.mjs'
++
++const secret = () => randomBytes(32).toString('hex')
++const env = process.env
++beforeEach(() => {
++  Object.assign(env, {
++    PAYMENT_MODE: LIVE,
++    APP_URL: 'https://desk.example.test',
++    KYC_PROVIDER: 'disabled',
++    RAZORPAY_KEY_ID: 'rzp_live_FixtureOnly',
++    RAZORPAY_KEY_SECRET: secret(),
++    RAZORPAY_WEBHOOK_SECRET: secret(),
++    RAZORPAY_LIVE_WEBHOOK_SECRET: secret(),
++    LIVE_GST_PERCENT: '18',
++  })
++})
++function fixture() {
++  const owner = { id: 'owner', role: 'owner', active: true, name: 'Owner' }
++  const s = initialData(owner, { cash: { 1: 5100, 3: 25000 } })
++  const u = {
++    id: 'u',
++    name: 'Example',
++    role: 'customer',
++    active: true,
++    family: 'FamilyA',
++    phone: '9000000001',
++    email: 'subscriber@example.test',
++    kyc: 'Not started',
++    channels: [],
++  }
++  s.people.push(u)
++  for (const { id } of s.people) s.sessions[id] = { id, expires: Date.now() + 60000 }
++  const bill = (enable = true) => ({
++    id: u.id,
++    terms: s.config.terms,
++    phone: u.phone,
++    family: u.family,
++    previous: u.billing?.at || '',
++    enable,
++    confirm: enable,
++  })
++  const approve = () => apply(s, 'owner', 'billingAccess', bill())
++  const choose = async () => {
++    await apply(s, 'u', 'select', { plan: 'cash', months: 1 })
++    const { key, base, gstPercent, gateway } = u.selection
++    return { key, gateway, agree: true, terms: s.config.terms, amount: total(base, gstPercent) }
++  }
++  const order = async () => {
++    const q = await choose()
++    await apply(s, 'u', 'consent', q)
++    const ctx = {}
++    await apply(s, 'u', 'pay', { key: q.key, request: secret(), amount: 1 }, ctx)
++    const o = s.payments.find((x) => x.id === ctx.newOrder.id)
++    finishOrder(s, o.id, 'order_' + s.payments.length)
++    return o
++  }
++  return { s, u, bill, approve, choose, order }
++}
++const captured = (o) => ({
++  id: 'pay_' + o.ref.slice(6),
++  order_id: o.ref,
++  amount: Math.round(o.amount * 100),
++  currency: 'INR',
++  captured: true,
++  status: 'captured',
++})
++const sign = (v, k) => createHmac('sha256', k).update(v).digest('hex')
++
++test('Live checkout closes for incomplete or mixed credentials and unconfirmed tax', () => {
++  assert.equal(mode(), LIVE)
++  for (const override of [
++    { PAYMENT_MODE: 'live' },
++    { APP_URL: 'http://insecure.example' },
++    { RAZORPAY_KEY_ID: 'rzp_test_Fixture' },
++    { RAZORPAY_KEY_SECRET: '' },
++    { LIVE_GST_PERCENT: '' },
++    { LIVE_GST_PERCENT: '3' },
++    { RAZORPAY_LIVE_WEBHOOK_SECRET: 'short' },
++    { RAZORPAY_LIVE_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET },
++    { RAZORPAY_LIVE_WEBHOOK_SECRET: env.RAZORPAY_KEY_SECRET },
++  ])
++    assert.ok(checkoutIssue({ ...env, ...override }))
++})
++
++test('Only owner can release live billing. Agreement, phone and family must stay current', async () => {
++  const { s, u, bill, approve, choose } = fixture()
++  const consent = await choose()
++  await assert.rejects(apply(s, 'u', 'consent', consent), { status: 403 })
++  await assert.rejects(apply(s, 'u', 'billingAccess', bill()), { status: 403 })
++  await assert.rejects(apply(s, 'owner', 'billingAccess', { ...bill(), confirm: false }), {
++    status: 409,
++  })
++  await approve()
++  assert.equal(u.kyc, 'Not started')
++  assert.equal(snapshot(s, 'u').kycEnabled, false)
++  assert.equal(snapshot(s, 'u').me.canPayLive, true)
++  await assert.rejects(apply(s, 'u', 'consent', { ...consent, amount: 1 }), { status: 409 })
++  await apply(s, 'u', 'consent', consent)
++  u.phone = '9000000002'
++  await assert.rejects(apply(s, 'u', 'pay', { key: consent.key, request: 'attempt' }), { status: 403 })
++  assert.equal(s.payments.length, 0)
++  await approve()
++  u.family = 'New'
++  assert.equal(snapshot(s, 'u').me.canPayLive, false)
++  await approve()
++  s.config.terms = 'new'
++  assert.equal(snapshot(s, 'u').me.canPayLive, false)
++})
++
++test('Only a matching raw-body signature and saved gateway can settle an order, including during a pause', async () => {
++  const { s, approve, order } = fixture()
++  await approve()
++  const o = await order(),
++    payment = captured(o)
++  const raw = Buffer.from(
++    JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: payment } } }),
++  )
++  const liveSig = sign(raw, env.RAZORPAY_LIVE_WEBHOOK_SECRET)
++  assert.throws(() => signedEvent(Buffer.concat([raw, Buffer.from(' ')]), liveSig), { status: 403 })
++  const sandbox = signedEvent(raw, sign(raw, env.RAZORPAY_WEBHOOK_SECRET))
++  assert.equal(sandbox.gateway, TEST)
++  assert.equal(settle(s, sandbox.entity, sandbox.gateway), false)
++  assert.equal(s.subs.length, 0)
++  env.PAYMENT_MODE = 'off'
++  const live = signedEvent(raw, liveSig)
++  assert.equal(live.gateway, LIVE)
++  assert.equal(settle(s, live.entity, live.gateway), true)
++  assert.equal(settle(s, live.entity, live.gateway), false)
++  assert.equal(s.subs.length, 1)
++  assert.match(o.invoice, /^RCPT-/)
++  assert.equal(snapshot(s, 'owner').metrics.collections, 6018)
++})
++
++test('Server price is binding. Reject wrong order, amount, currency and signature. Authorisation grants nothing', async (t) => {
++  const { s, approve, order } = fixture()
++  await approve()
++  const o = await order(),
++    payment = captured(o)
++  assert.equal(o.amount, 6018)
++  t.mock.method(globalThis, 'fetch', async (url, init) => {
++    assert.equal(url, 'https://api.razorpay.com/v1/orders')
++    const sent = JSON.parse(init.body)
++    assert.equal(sent.currency, 'INR')
++    assert.equal(sent.amount, 601800)
++    return Response.json({ ...sent, id: 'order_456' })
++  })
++  assert.equal(await createRemote(o), 'order_456')
++  const p = {
++    razorpay_order_id: o.ref,
++    razorpay_payment_id: payment.id,
++    razorpay_signature: sign(o.ref + '|' + payment.id, env.RAZORPAY_KEY_SECRET),
++  }
++  validCheckout(o, p)
++  assert.throws(() => validCheckout(o, { ...p, razorpay_signature: 'wrong' }), { status: 403 })
++  assert.throws(() => validCheckout(o, { ...p, razorpay_order_id: 'order_wrong' }), { status: 403 })
++  for (const change of [{ currency: 'USD' }, { amount: 1 }])
++    assert.throws(() => settle(s, { ...payment, ...change }, LIVE), { status: 409 })
++  settle(s, { ...payment, status: 'authorized', captured: false }, LIVE)
++  assert.equal(o.status, 'Authorised')
++  assert.equal(s.subs.length, 0)
++  settle(s, payment, LIVE)
++  settle(s, { ...payment, status: 'failed', captured: false }, LIVE)
++  assert.equal(o.status, 'Paid')
++  assert.equal(s.subs.length, 1)
++})
++
++test('Cancelled, held or withdrawn late payments create review receipts with no access', async () => {
++  for (const reason of ['cancel', 'withdraw', 'hold']) {
++    const { s, u, approve, bill, order } = fixture()
++    await approve()
++    const o = await order(),
++      payment = captured(o)
++    if (reason === 'cancel') {
++      await apply(s, 'u', 'abandon', { id: o.id })
++      settle(s, { ...payment, captured: false, status: 'authorized' }, LIVE)
++    }
++    if (reason === 'withdraw') await apply(s, 'owner', 'billingAccess', bill(false))
++    if (reason === 'hold') u.hold = true
++    settle(s, payment, LIVE)
++    assert.equal(o.status, 'Review required')
++    assert.match(o.invoice, /^RCPT-/)
++    assert.equal(s.subs.length, 0)
++    assert.equal(orderFor(s, 'owner', 'refund', { id: o.id, agree: true }).id, o.id)
++  }
++})
++test('Full refund cancels exactly one term. Duplicate events cannot reactivate it', async () => {
++  const { s, approve, order } = fixture()
++  await approve()
++  const o = await order(),
++    p = captured(o)
++  const refund = {
++    id: 'rfnd_1',
++    payment_id: p.id,
++    amount: p.amount,
++    status: 'processed',
++    currency: 'INR',
++  }
++  assert.throws(() => settle(s, { refund }, LIVE), { status: 503 })
++  settle(s, p, LIVE)
++  assert.equal(settle(s, { refund }, TEST), false)
++  assert.throws(() => settle(s, { refund: { ...refund, amount: 1 } }, LIVE), { status: 409 })
++  assert.equal(settle(s, { refund }, LIVE), true)
++  assert.equal(settle(s, { refund }, LIVE), false)
++  assert.equal(settle(s, p, LIVE), false)
++  assert.equal(s.subs[0].status, 'Cancelled')
++  assert.equal(snapshot(s, 'owner').metrics.collections, 0)
++})
++test('Preview terms cannot extend a live subscription or count as receipts. Renewals do not overlap', async () => {
++  const { s, approve, order } = fixture()
++  env.LIVE_GST_PERCENT = '0'
++  s.subs.push({
++    uid: 'u',
++    plan: 'cash',
++    gateway: TEST,
++    test: true,
++    status: 'Active',
++    start: day(),
++    end: '2099-12-31',
++  })
++  s.payments.push({ id: 'DEMO', uid: 'u', gateway: TEST, test: true, invoice: 'PRV-1', amount: 12345 })
++  await approve()
++  const o = await order()
++  assert.equal(o.amount, 5100)
++  settle(s, captured(o), LIVE)
++  assert.equal(s.subs[0].start, day())
++  const renew = await order()
++  settle(s, captured(renew), LIVE)
++  const mine = snapshot(s, 'u')
++  assert.equal(mine.subs.length, 2)
++  assert.equal(mine.payments.length, 2)
++  assert.ok(mine.subs[0].start > mine.subs[1].end)
++  assert.equal(snapshot(s, 'owner').metrics.collections, 10200)
++})
++test('Shared family fee limit counts another member’s open order and excludes preview charges', async () => {
++  const { s, approve, order } = fixture()
++  await approve()
++  s.config.limit = 10000
++  s.payments.push({
++    uid: 'another',
++    id: 'SECOND',
++    family: ' familya ',
++    gateway: LIVE,
++    test: false,
++    base: 5000,
++    status: 'Pending',
++  })
++  await assert.rejects(order(), /family fee limit/)
++  s.payments[0].test = true
++  s.payments[0].gateway = TEST
++  assert.equal((await order()).base, 5100)
++})
++
++test('Returning to preview hides live receipts. A family change revokes the release', async () => {
++  const { s, u, approve, order } = fixture()
++  await approve()
++  const o = await order()
++  settle(s, captured(o), LIVE)
++  env.PAYMENT_MODE = TEST
++  env.RAZORPAY_KEY_ID = 'rzp_test_Fixture'
++  assert.equal(snapshot(s, 'u').payments.length, 0)
++  assert.equal(snapshot(s, 'u').subs.length, 0)
++  assert.throws(() => orderFor(s, 'u', 'checkOrder', { id: o.id }), { status: 403 })
++  env.PAYMENT_MODE = LIVE
++  env.RAZORPAY_KEY_ID = 'rzp_live_FixtureOnly'
++  assert.equal(snapshot(s, 'u').payments.length, 1)
++  await apply(s, 'owner', 'member', { id: u.id, family: 'Updated' })
++  assert.equal(u.billing, undefined)
++})

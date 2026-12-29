@@ -1,5 +1,8 @@
 # Operating guide
 
+> **Live checkout update**
+> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for production payments, approvals, receipts and refunds. It supersedes the sandbox-only payment instructions in this guide.
+
 ## Sanjay Gupta's desk
 
 The owner is protected from replacement through the team editor. Individual accounts preserve attribution. The owner can create, disable and reset staff accounts. Changing a staff account invalidates its sessions. Customer accounts cannot promote themselves. Offline references and preview plans grant no research access.
@@ -52,7 +55,7 @@ Events include new enquiries, case updates, assignments, follow-ups and payment 
 
 Background delivery processes small batches after writes. For unattended reminders and backlog processing, schedule a server-side HTTPS POST every five minutes to /api/notifications with the Authorization header set to Bearer followed by a space and the CRON_SECRET. Keep secrets in the scheduler's private environment. If the host does not offer a scheduler, use Launch settings → Run reminders and message queue. This manual option needs a staff member to run it. The endpoint does not accept query-string credentials.
 
-## Payments and subscriptions
+## Sandbox payments and subscriptions
 
 For the exact GoDaddy steps, see [the deployment guide](GODADDY.md). Leave PAYMENT_MODE=off for enquiries. The previous mock setting also closes checkout. Set PAYMENT_MODE=razorpay_test with a matching Test Mode key pair to enable Standard Checkout, then configure the signed webhook for delayed updates. Check that checkout is open under Launch settings. A separate webhook secret protects the endpoint. Preserve it for late events even after pausing checkout.
 
@@ -63,7 +66,7 @@ For the exact GoDaddy steps, see [the deployment guide](GODADDY.md). Leave PAYME
 
 Receipts document sandbox activity. Do not submit them as tax invoices or include sandbox orders in real revenue. Customer and CRM information is written to MySQL even in Test Mode. Use synthetic customer details during trials. For deployment checks and limits, read [TESTS.md](TESTS.md).
 
-## Next phase
+## Original sandbox review checklist
 
 The verification boundary is in lib/server/kyc.mjs. It currently refuses all checks and approvals. Leaving KYC_PROVIDER=disabled keeps this explicit. A new environment value alone cannot validate an investor. The disabled provider must be replaced with an authorised integration. Keep contact, consent, payment and verification states independent.
 

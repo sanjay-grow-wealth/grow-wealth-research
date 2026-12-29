@@ -12,7 +12,7 @@ import {
   ArrowLeft,
 } from 'lucide-react'
 import { useApp, Field, Form, Submit, Tick, Title, useContact } from './Shared'
-import { money, total, tax, periods, date } from '../lib/catalog.mjs'
+import { money, total, tax, periods, date, LIVE, TEST, isGateway, inGateway } from '../lib/catalog.mjs'
 export function Plans() {
   const { d, show } = useApp()
   const [filter, set] = useState('All'),
@@ -34,7 +34,9 @@ export function Plans() {
           Fixed fees and no profit sharing.{' '}
           {d.paymentMode === 'razorpay_test' && !d.config.pause
             ? 'Explore checkout in the Razorpay sandbox. No money moves or live research access.'
-            : 'Contact the desk about your preferred plan.'}
+            : d.paymentMode === LIVE && !d.config.pause
+              ? 'Checkout is available after the desk confirms your enrolment.'
+              : 'Contact the desk about your preferred plan.'}
         </p>
       </div>
       <div className="spread filterbar">
@@ -69,7 +71,12 @@ export function Plans() {
                   <small>
                     {' '}
                     / {duration} {duration === 1 ? 'month' : 'months'}
-                    <br />+ 18% illustrative GST
+                    <br />
+                    {d.paymentMode === LIVE
+                      ? d.gstPercent
+                        ? '+ ' + d.gstPercent + '% GST'
+                        : 'No GST added'
+                      : '+ 18% illustrative GST'}
                   </small>
                 </>
               ) : (
@@ -128,7 +135,10 @@ export function Plans() {
     </div>
   )
 }
-function PriceSummary({ plan, months, base = plan.prices[months] }) {
+function PriceSummary({ plan, months, base = plan.prices[months], order }) {
+  const { d } = useApp()
+  const live = (order?.gateway || d.paymentMode) === LIVE
+  const rate = order ? (order.gstPercent ?? 18) : (d.gstPercent ?? 18)
   return (
     <div className="summaryBox">
       <div className="spread">
@@ -142,12 +152,12 @@ function PriceSummary({ plan, months, base = plan.prices[months] }) {
         <span>{money(base)}</span>
       </div>
       <div className="spread">
-        <span>Illustrative GST (18%)</span>
-        <span>{money(tax(base))}</span>
+        <span>{live ? (rate ? 'GST (' + rate + '%)' : 'GST added') : 'Illustrative GST (18%)'}</span>
+        <span>{money(tax(base, rate))}</span>
       </div>
       <div className="spread">
         <strong>Total</strong>
-        <strong>{money(total(base))}</strong>
+        <strong>{money(order?.amount ?? total(base, rate))}</strong>
       </div>
     </div>
   )
@@ -161,7 +171,7 @@ export function Checkout({ plan, months }) {
     fields = useContact()
   const [saved, set] = useState('')
   const customer = me?.role === 'customer'
-  const enabled = d.paymentMode === 'razorpay_test' && !d.config.pause
+  const enabled = isGateway(d.paymentMode) && !d.config.pause
   const suffix = planQuery(plan.id, duration)
   if (saved)
     return (
@@ -178,7 +188,9 @@ export function Checkout({ plan, months }) {
     <div className="stack checkoutPanel">
       <Title tag="Research plans" title={plan.name}>
         {enabled
-          ? 'Razorpay sandbox · No charge or live research.'
+          ? d.paymentMode === LIVE
+            ? 'One-time payment through Razorpay once the desk confirms your enrolment.'
+            : 'Razorpay sandbox · No charge or live research.'
           : 'Send an enquiry to the research desk.'}
       </Title>
       <div className="tabs">
@@ -411,12 +423,16 @@ function loadGateway() {
     })
   return loading
 }
-const orderOpen = (o) =>
-  o.gateway === 'razorpay_test' && ['Creating', 'Pending', 'Authorised'].includes(o.status)
+const orderOpen = (o) => isGateway(o.gateway) && ['Creating', 'Pending', 'Authorised'].includes(o.status)
 function resultCopy(o) {
   switch (o.status) {
     case 'Paid':
       return ['Payment confirmed', 'Your plan and receipt are saved in your dashboard.']
+    case 'Review required':
+      return [
+        'Payment received for review',
+        'Please do not pay again. Contact the desk with this receipt. Your plan has not been activated.',
+      ]
     case 'Authorised':
       return [
         'Awaiting confirmation',
@@ -454,10 +470,14 @@ export function Onboarding() {
     current = useRef(true)
   const q = me?.selection,
     plan = d.plans.find((p) => p.id === q?.plan && p.active)
-  const enabled = d.paymentMode === 'razorpay_test' && !!d.checkoutKey && !d.config.pause && !me?.hold
-  const pending = d.payments?.find(orderOpen)
+  const live = d.paymentMode === LIVE
+  const checkout = isGateway(d.paymentMode) && !!d.checkoutKey && !d.config.pause && !me?.hold
+  const pending = d.payments?.find((x) => inGateway(x, d.paymentMode) && orderOpen(x))
   const o = selected ? d.payments?.find((x) => x.id === selected) : pending
   const sub = o && d.subs?.find((s) => s.order === o.id)
+  const currentOrder = !o || inGateway(o, d.paymentMode)
+  const waiting = live && !me?.canPayLive
+  const enabled = checkout && !waiting && currentOrder
   const blocked = busy || !!phase
   const visible = useRef(null)
   visible.current = { act, refresh }
@@ -523,9 +543,22 @@ export function Onboarding() {
     say('')
     stage('Preparing checkout…')
     try {
-      let order = saved
+      let order = saved,
+        checkoutKey
       if (!order) {
-        if (!(await act('consent', { key: q.key, terms: d.config.terms, agree: true }, { quiet: true })))
+        if (
+          !(await act(
+            'consent',
+            {
+              key: q.key,
+              terms: d.config.terms,
+              agree: true,
+              gateway: d.paymentMode,
+              amount: total(q.base, d.gstPercent),
+            },
+            { quiet: true },
+          ))
+        )
           return release()
         intent.current ||= crypto.randomUUID()
         const r = await act('pay', { key: q.key, request: intent.current }, { quiet: true })
@@ -535,6 +568,7 @@ export function Onboarding() {
           return release()
         }
         intent.current = ''
+        checkoutKey = r.data.checkoutKey
         order = r.data.payments.find((x) => x.id === r.ref)
         if (!current.current || !order) return release()
         remember(order.id)
@@ -542,8 +576,13 @@ export function Onboarding() {
       } else {
         const r = await act('resumeOrder', { id: order.id }, { quiet: true })
         if (!r) return release()
+        checkoutKey = r.data.checkoutKey
         order = r.data.payments.find((x) => x.id === order.id)
         if (!order || order.status !== 'Pending') return release()
+      }
+      if (!inGateway(order, d.paymentMode) || !checkoutKey || checkoutKey !== d.checkoutKey) {
+        problem('Checkout settings changed. Refresh and review your order before paying.')
+        return release()
       }
       await loadGateway()
       if (!current.current) return release()
@@ -581,7 +620,7 @@ export function Onboarding() {
         }
       }
       const gateway = new window.Razorpay({
-        key: d.checkoutKey,
+        key: checkoutKey,
         order_id: order.ref,
         amount: Math.round(order.amount * 100),
         currency: 'INR',
@@ -629,7 +668,11 @@ export function Onboarding() {
         </Link>
       </div>
     )
-  const valid = plan && q.base === plan.prices[q.months]
+  const valid =
+    plan &&
+    q.base === plan.prices[q.months] &&
+    q.gateway === d.paymentMode &&
+    q.gstPercent === d.gstPercent
   const [title, description] = o
     ? resultCopy(o)
     : ['Review your plan', 'Confirm your details and the full one-time amount.']
@@ -648,13 +691,36 @@ export function Onboarding() {
             <p>An earlier order is still open. Complete it or close it before choosing another plan.</p>
           )}
         </div>
-        <p className="sandboxNote">Razorpay sandbox · No charge or live research.</p>
+        {(o ? o.test : d.paymentMode === TEST) && (
+          <p className="sandboxNote">Razorpay sandbox · No charge or live research.</p>
+        )}
+        {waiting && checkout && (!o || o.status === 'Pending') && (
+          <div className="summaryBox" role="status">
+            <strong>Enrolment confirmation needed</strong>
+            <p>
+              The desk must enable checkout for your account. Contact the desk with your account
+              reference {me.id}. Do not send identity documents here.
+            </p>
+            <Link className="textLink" href="/contact">
+              Contact the desk
+            </Link>
+            <button className="btn secondary" onClick={() => refresh()}>
+              Check enrolment status
+            </button>
+          </div>
+        )}
         {o ? (
           <>
-            <PriceSummary plan={{ name: o.label }} months={o.months} base={o.base} />
+            <PriceSummary plan={{ name: o.label }} months={o.months} base={o.base} order={o} />
             {sub && (
               <div className="summaryBox termDates">
-                <strong>{sub.status === 'Cancelled' ? 'Cancelled' : 'Preview term'}</strong>
+                <strong>
+                  {sub.status === 'Cancelled'
+                    ? 'Cancelled'
+                    : sub.test
+                      ? 'Preview term'
+                      : 'Subscription term'}
+                </strong>
                 <p>
                   {date(sub.start)} – {date(sub.end)}
                 </p>
@@ -678,7 +744,7 @@ export function Onboarding() {
                 {phase || 'Resume payment'}
               </button>
             )}
-            {o.ref && !o.invoice && enabled && (
+            {o.ref && !o.invoice && currentOrder && (
               <button
                 className="btn secondary"
                 disabled={blocked}
@@ -687,7 +753,7 @@ export function Onboarding() {
                 Check payment status
               </button>
             )}
-            {o.status === 'Pending' && (
+            {o.status === 'Pending' && currentOrder && (
               <button
                 className="textLink"
                 disabled={blocked}
@@ -708,6 +774,8 @@ export function Onboarding() {
               View orders and receipts
             </Link>
           </>
+        ) : waiting && checkout && valid && !selected ? (
+          <PriceSummary plan={plan} months={q.months} base={q.base} />
         ) : valid && enabled && !selected ? (
           <Form key={q.key + '-' + d.config.terms} onSubmit={() => start(null)}>
             <p>
@@ -717,7 +785,7 @@ export function Onboarding() {
             </p>
             <PriceSummary plan={plan} months={q.months} base={q.base} />
             <Tick name="agree" required>
-              I accept the{' '}
+              {live && 'I confirm this one-time charge and the terms provided by the desk. '}I accept the{' '}
               <Link href="/terms" target="_blank">
                 service terms
               </Link>{' '}
@@ -733,7 +801,7 @@ export function Onboarding() {
             </Tick>
             <button className="btn" disabled={blocked} type="submit">
               <LockKeyhole />
-              {phase || 'Pay ' + money(total(q.base))}
+              {phase || 'Pay ' + money(total(q.base, d.gstPercent))}
             </button>
           </Form>
         ) : (
@@ -742,7 +810,9 @@ export function Onboarding() {
               ? 'Order unavailable in this account.'
               : !enabled
                 ? 'Checkout is currently closed. Contact the desk for assistance.'
-                : 'Choose an available plan to see your current price.'}
+                : q
+                  ? 'Your saved quote changed. Select the plan again to see the current total.'
+                  : 'Choose an available plan to see your current price.'}
           </p>
         )}
         <Link className="textLink" href="/pricing">

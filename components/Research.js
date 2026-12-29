@@ -45,7 +45,9 @@ function EditCall({ call: c = {} }) {
         tag={editor ? c.id + ' · v' + c.version : 'Research desk'}
         title={correction ? 'Correct a live call' : editor ? 'Edit draft' : 'New research call'}
       >
-        Internal register only. Research distribution is locked pending KYC and approval.
+        {d.paymentMode === 'razorpay_live'
+          ? 'Published research appears only in eligible subscribers’ dashboards. Research alerts by email and SMS are disabled.'
+          : 'Internal register. New calls do not go to subscribers in this mode.'}
       </Title>
       <div hidden={!!preview}>
         <Form
@@ -159,7 +161,7 @@ function EditCall({ call: c = {} }) {
         <div className="stack">
           <div className="summaryBox">
             <small>
-              Subscriber preview ·{' '}
+              Template preview ·{' '}
               {['SMS', 'Email', 'Push']
                 .filter((k) => preview[k] && template?.[k.toLowerCase()])
                 .join(' / ') || 'No enabled channel'}
@@ -179,8 +181,9 @@ function EditCall({ call: c = {} }) {
           />
           <p>{preview.note}</p>
           <p className="fine">
-            Only cleared subscribers with active access qualify. Preferences apply to each delivery
-            channel.
+            {d.paymentMode === 'razorpay_live'
+              ? 'Only eligible subscribers with an active plan can see this update.'
+              : 'Subscribers will not receive this publication.'}
           </p>
           <div className="actions">
             <button className="btn" onClick={() => act('call', preview)}>

@@ -287,7 +287,8 @@ function Notice() {
         </p>
         <p>
           <strong>Keep your account secure.</strong> Never share a trading password, OTP or bank details.
-          Only preview plans are available. No money or identity documents are collected.
+          We do not collect identity documents on this website. Check the payment mode and amount before
+          paying.
         </p>
       </div>
       <button

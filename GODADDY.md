@@ -1,5 +1,8 @@
 # Update growwealthresearch.com
 
+> **Live checkout update**
+> Use [RAZORPAY_LIVE.md](RAZORPAY_LIVE.md) for production payments, approvals, receipts and refunds. It supersedes the sandbox-only payment instructions in this guide.
+
 Use the existing GoDaddy Node.js application, repository and hosted MySQL database. No DNS change, new domain, second database purchase or SQL import is needed for this update. Only the account owner should enter secrets. The instructions below use the GoDaddy dashboard labels in the supplied screenshots.
 
 ## 1. Keep a rollback point

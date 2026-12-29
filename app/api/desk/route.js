@@ -27,7 +27,7 @@ async function read(sid) {
     const data = snapshot(s, sid)
     if (data.me) {
       data.channels = capabilities()
-      if (mode() === 'razorpay_test') data.checkoutKey = process.env.RAZORPAY_KEY_ID
+      if (mode() !== 'off' && data.me.role === 'customer') data.checkoutKey = process.env.RAZORPAY_KEY_ID
     }
     return data
   })
@@ -79,6 +79,7 @@ const subsets = {
   ledger: ['people', 'ledger'],
   website: ['people'],
   settings: ['people'],
+  billingAccess: ['people', 'templates'],
   staff: ['people', 'leads'],
   lead: ['people', 'leads', 'templates'],
   import: ['people', 'leads'],

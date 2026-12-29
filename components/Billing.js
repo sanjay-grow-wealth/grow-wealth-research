@@ -3,7 +3,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Download, Plus } from 'lucide-react'
 import { useApp, Field, Form, Title, Submit, Tick, Badge, Confirm, Empty } from './Shared'
-import { day, date, money, periods, tax } from '../lib/catalog.mjs'
+import { day, date, money, periods, tax, isGateway, inGateway } from '../lib/catalog.mjs'
 import { Table, Detail, button, col, tag, when } from './Tables'
 import { Checkout } from './Subscribe'
 import { parseSheet } from '../lib/prices.mjs'
@@ -86,17 +86,26 @@ function Order({ id }) {
       </div>
     )
   const s = d.subs.find((x) => x.order === o.id)
-  const gateway = o.gateway === 'razorpay_test'
+  const gateway = isGateway(o.gateway),
+    current = inGateway(o, d.paymentMode)
   return (
     <div className="stack">
       <Title tag={o.id + ' · ' + o.status} title={o.label}>
         {o.customer} · {periods[o.months]}
       </Title>
+      {o.needsReview && o.status !== 'Refunded' && (
+        <p className="alert">
+          Funds received without activation. Do not pay again.{' '}
+          {client
+            ? 'Contact the desk for a refund.'
+            : 'Review the changed order and refund this payment.'}
+        </p>
+      )}
       {o.test && <p className="sandboxNote">Preview record · No funds collected.</p>}
       <Detail
         pairs={[
           ['Fee', money(o.base)],
-          ['Illustrative GST', money(tax(o.base))],
+          [o.test ? 'Illustrative GST' : 'GST', money(tax(o.base, o.gstPercent))],
           ['Total', money(o.amount)],
           ['Method', gateway ? o.mode.replace(/ test$/i, '') : 'Archived'],
           ['Order reference', gateway ? o.ref || '—' : '—'],
@@ -120,29 +129,25 @@ function Order({ id }) {
           Download receipt
         </button>
       )}
-      {gateway && client && !o.invoice && (
+      {current && client && !o.invoice && (
         <Link className="btn" href={'/onboarding?order=' + o.id}>
           View checkout
         </Link>
       )}
-      {gateway &&
-        o.ref &&
-        d.paymentMode === 'razorpay_test' &&
-        (!o.invoice || o.status === 'Refund pending') && (
-          <button
-            className="btn secondary"
-            disabled={busy}
-            onClick={() => act('checkOrder', { id }, { keep: true })}
-          >
-            Check status
-          </button>
-        )}
-      {gateway &&
+      {gateway && o.ref && current && (!o.invoice || o.status === 'Refund pending') && (
+        <button
+          className="btn secondary"
+          disabled={busy}
+          onClick={() => act('checkOrder', { id }, { keep: true })}
+        >
+          Check status
+        </button>
+      )}
+      {current &&
         o.invoice &&
         (client
           ? o.status === 'Paid'
-          : ['Paid', 'Refund requested', 'Refund failed'].includes(o.status) &&
-            d.paymentMode === 'razorpay_test') && (
+          : ['Paid', 'Refund requested', 'Refund failed', 'Review required'].includes(o.status)) && (
           <button
             className="btn secondary"
             disabled={busy}
@@ -157,7 +162,9 @@ function Order({ id }) {
                     ' · ' +
                     (client
                       ? 'The desk will review this request.'
-                      : 'Razorpay will process a sandbox refund. This preview term will close on confirmation.')
+                      : !o.test
+                        ? 'This will return real funds to the customer and cancel the associated subscription after confirmation.'
+                        : 'Razorpay will process a sandbox refund. This preview term will close on confirmation.')
                   }
                   accept={client ? 'Send request' : 'Confirm refund'}
                   onYes={() => act(client ? 'cancel' : 'refund', { id, agree: true })}
@@ -180,6 +187,19 @@ export function Payments() {
       rows={d.payments}
       cols={[
         col('Order', 'id'),
+        ...(staff
+          ? [
+              col('Environment', (o) =>
+                o.internal
+                  ? 'External'
+                  : o.test
+                    ? 'Preview'
+                    : inGateway(o, 'razorpay_live')
+                      ? 'Live'
+                      : 'Archived',
+              ),
+            ]
+          : []),
         tag(),
         col('Amount (INR)', 'amount', (x, v) => money(v)),
         ...(staff ? [col('Subscriber', 'customer', null, true)] : []),
@@ -187,11 +207,7 @@ export function Payments() {
         col(
           'Method',
           (o) =>
-            o.internal
-              ? o.mode
-              : o.gateway === 'razorpay_test'
-                ? o.mode.replace(/ test$/i, '')
-                : 'Archived',
+            o.internal ? o.mode : isGateway(o.gateway) ? o.mode.replace(/ test$/i, '') : 'Archived',
           null,
           true,
         ),
@@ -199,14 +215,16 @@ export function Payments() {
         col('Receipt', 'invoice'),
         col(
           'Reference',
-          (o) => o.externalRef || o.providerPayment || (o.gateway === 'razorpay_test' ? o.ref : '—'),
+          (o) => o.externalRef || o.providerPayment || (isGateway(o.gateway) ? o.ref : '—'),
         ),
         col('Refund (INR)', 'refund'),
         col('Term ends', (o) => date(o.end || d.subs.find((s) => s.order === o.id)?.end)),
       ]}
       action={(o) => button(o.invoice ? 'Receipt' : 'Review', () => show(<Order id={o.id} />))}
     >
-      <span className="fine">Preview and reference records are excluded from collections.</span>
+      {staff && (
+        <span className="fine">Preview and reference records are excluded from collections.</span>
+      )}
       {staff && (
         <button className="btn small" onClick={() => show(<ReferenceForm />)}>
           <Plus />
@@ -254,7 +272,7 @@ export function Subscriptions() {
                   View receipt
                 </button>
               )}
-              {!!months && !me.hold && !d.config.pause && d.paymentMode === 'razorpay_test' && (
+              {!!months && !me.hold && !d.config.pause && inGateway(o, d.paymentMode) && (
                 <button
                   className="btn small"
                   onClick={() => show(<Checkout plan={item} months={months} />)}

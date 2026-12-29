@@ -77,7 +77,9 @@ export default function Site({ page }) {
                 ·{' '}
                 {d.paymentMode === 'razorpay_test' && !c.pause
                   ? 'Preview plans available'
-                  : 'Contact the research desk'}
+                  : d.paymentMode === 'razorpay_live' && !c.pause
+                    ? 'Checkout for approved clients'
+                    : 'Contact the research desk'}
               </span>
             </span>
             <div className="row">
@@ -330,7 +332,7 @@ function Home() {
                 <br />
                 your dashboard.
               </h2>
-              <p>Follow a plan from selection to receipt. Live research is currently closed.</p>
+              <p>Follow a plan from selection to receipt.</p>
               <Link href="/signup" className="textLink">
                 Create an account <ArrowRight />
               </Link>
@@ -344,7 +346,7 @@ function Home() {
                 ],
                 [
                   'Review the total',
-                  'Accept the terms and open Razorpay when checkout is available. Sandbox payments move no money.',
+                  'Review the fee, accept the terms and open Razorpay when checkout is available.',
                 ],
                 [
                   'Open your dashboard',
@@ -796,7 +798,8 @@ function Footer() {
           </div>
         </div>
         <div className="footRisk">
-          {disclaimer} We do not accept funds or provide paid research during pre-launch.
+          {disclaimer} Use only the official checkout in your account. Never share passwords or payment
+          codes.
         </div>
         <div className="spread footEnd">
           <span>© 2026 Grow Wealth Research</span>

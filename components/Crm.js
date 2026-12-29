@@ -252,9 +252,16 @@ function VerificationLog({ u }) {
     </div>
   )
 }
+const releasedFor = (u, d) =>
+  !!u.billing?.by &&
+  u.billing.family === u.family &&
+  u.billing.phone === u.phone &&
+  u.billing.terms === d.config.terms
 function Customer({ user: u, review }) {
   const { act, d, me } = useApp(),
-    subs = d.subs.filter((x) => x.uid === u.id)
+    subs = d.subs.filter(
+      (x) => x.uid === u.id && (d.paymentMode !== 'razorpay_live' || x.test === false),
+    )
   return (
     <div className="roomy stack">
       <Title tag={u.id + ' · Subscriber'} title={u.name}>
@@ -276,7 +283,7 @@ function Customer({ user: u, review }) {
               ? 'On hold'
               : subs.some((x) => x.test && currentTerm(x))
                 ? 'Preview only'
-                : subs.some((x) => eligible(x)) && u.kyc === 'Approved'
+                : subs.some((x) => eligible(x)) && releasedFor(u, d)
                   ? 'Enabled'
                   : 'No entitlement',
           ],
@@ -307,13 +314,52 @@ function Customer({ user: u, review }) {
           <Submit>Update access</Submit>
         </Form>
       )}
+      {!review && me.role === 'owner' && d.paymentMode === 'razorpay_live' && (
+        <Form
+          key={u.id + (u.billing?.at || '')}
+          onSubmit={(p) =>
+            act('billingAccess', {
+              id: u.id,
+              terms: d.config.terms,
+              family: u.family,
+              phone: u.phone,
+              previous: u.billing?.at || '',
+              enable: !releasedFor(u, d),
+              confirm: p.confirm === 'on',
+            })
+          }
+        >
+          <h3>Live billing</h3>
+          {releasedFor(u, d) ? (
+            <p>
+              Enabled on {date(u.billing.at, true)} IST. Withdrawing permission also stops dashboard
+              research access. It does not issue a refund.
+            </p>
+          ) : (
+            <>
+              <p>
+                Changing the family clears billing permission. Save changes first and confirm the client
+                and agreement in the firm's records before allowing payment.
+              </p>
+              <Tick name="confirm" required>
+                I have confirmed this client's identity, completed onboarding and agreement to terms v
+                {d.config.terms} in our external records.
+              </Tick>
+            </>
+          )}
+          <Submit disabled={!releasedFor(u, d) && !!u.hold}>
+            {releasedFor(u, d) ? 'Withdraw live billing' : 'Enable live billing'}
+          </Submit>
+        </Form>
+      )}
     </div>
   )
 }
 export function Customers({ review = false }) {
   const { d, show } = useApp()
   const [renew, set] = useState(false)
-  const plans = (u) => d.subs.filter((x) => x.uid === u.id)
+  const plans = (u) =>
+    d.subs.filter((x) => x.uid === u.id && (d.paymentMode !== 'razorpay_live' || x.test === false))
   const rows = d.people
     .filter(
       (x) =>
@@ -343,7 +389,7 @@ export function Customers({ review = false }) {
                     ? 'On hold'
                     : plans(u).some((s) => s.test && currentTerm(s))
                       ? 'Preview only'
-                      : plans(u).some((s) => eligible(s))
+                      : plans(u).some((s) => eligible(s)) && releasedFor(u, d)
                         ? 'Active'
                         : plans(u).some((s) => s.status === 'Expired')
                           ? 'Expired'
@@ -351,6 +397,13 @@ export function Customers({ review = false }) {
                 null,
                 true,
               ),
+              ...(d.paymentMode === 'razorpay_live'
+                ? [
+                    col('Live billing', (u) =>
+                      u.hold ? 'On hold' : releasedFor(u, d) ? 'Enabled' : 'Awaiting review',
+                    ),
+                  ]
+                : []),
               col('Services', (u) =>
                 plans(u)
                   .map((s) => s.label)
